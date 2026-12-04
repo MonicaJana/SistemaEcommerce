@@ -1,0 +1,41 @@
+# Arquitectura
+
+## Alcance
+Monorepo cliente-servidor para papelería: Go, React/JavaScript, SQLite, Bootstrap, API REST JSON. Incluye catálogo, carrito local, pedidos anónimos con retiro y administración de productos, inventario, pedidos y ventas. Excluye pagos, cuentas de compradores, carrito servidor, entrega a domicilio, seguimiento público, devoluciones y reembolsos. Solo documentación/estructura en esta etapa.
+
+## Estructura
+```text
+SistemaEcommerce/
+├── backend/
+│   ├── cmd/{api,admin-init}/
+│   ├── internal/
+│   │   ├── domain/{product,cart,order,inventory,sale,admin}/
+│   │   ├── application/{ports,services}/
+│   │   ├── infrastructure/sqlite/{migrations,repositories}/
+│   │   └── transport/http/{dto,handlers,middleware,routes}/
+│   ├── tests/integration/
+│   ├── .env.example
+│   └── go.mod
+├── frontend/src/{api,components,pages,state,styles}/
+├── docs/
+└── AGENTS.md
+```
+Paquetes funcionales; sin fragmentar excesivamente. Sin config separado inicialmente: cmd/api lee configuración y la inyecta.
+
+## Capas
+Dominio: entidades/reglas/errores sin dependencias externas. Aplicación: casos de uso. Puertos: interfaces consumidoras. Infraestructura: SQLite/migraciones/repositorios. HTTP: rutas/DTO/validación/middleware/mapeo errores. Presentación React: interfaz y estado local. Dependencias HTTP → aplicación → dominio/puertos; SQLite implementa puertos.
+
+## Decisiones y concurrencia
+Carrito React/localStorage, sin tabla/repositorio/endpoints. Confirmación envía IDs/cantidades; Go recalcula con SQLite. USD, centavos enteros. CustomerInfo exige nombre/teléfono, correo opcional. DeliveryInfo representa pickup sin dirección; React no muestra selector. Preparar extensión futura de modalidad sin añadir campos de domicilio ahora.
+Estados `pending`, `completed`, `cancelled`; stock descuenta al confirmar y los pendientes consumen stock sin vencimiento automático. Solo cancelar pending. Completar retiro y crear venta en misma transacción. Omitir SKU/categorías. No exigir motivo de ajuste mientras no exista auditoría persistente. Las líneas conservan instantáneas de precio/descripción.
+Agrupar productos repetidos y sumar cantidades antes de validar/descontar. Actualización condicional stock >= cantidad, revisar RowsAffected: 1 éxito, 0 insuficiente/inexistente, >1 anomalía. Rechazar cantidad no positiva y desbordamiento. SQLite serializa escritores: transacciones breves, espera acotada lock/busy según driver; propagar error y si se reintenta, repetir transacción completa con límite.
+
+## Transacciones
+Transactor.WithinTransaction(ctx, callback) entrega repositorios atados al mismo *sql.Tx. Pedido, inventario y venta comparten unidad de trabajo. Error callback => rollback y propagación; éxito => commit; propagar también error de commit. context.Context fluye por servicios/repositorios. Sin escrituras fuera de la transacción para una operación atómica.
+
+## Seguridad
+Sesiones SQLite, expiración absoluta 8h; ID aleatorio, guardar hash. Cookie HttpOnly, Secure en producción, SameSite=Lax inicial. CSRF asociado a sesión: login o GET /admin/auth/session devuelve token JSON; React lo guarda en memoria y lo manda en X-CSRF-Token para mutaciones. Middleware valida token y origen; CORS explícito.
+Bcrypt, sin registro público. cmd/admin-init solicita contraseña oculta en terminal, verifica/aplica migraciones con la misma configuración DB de API, falla si ya existe admin y persiste hash.
+
+## Despliegue
+Variables de entorno, .env.example sin secretos, SQLite en volumen persistente; no compartir archivo entre réplicas. Docker futuro. Producción: HTTPS, cookie Secure, CORS limitado, secretos externos, migraciones controladas. Una instancia como supuesto inicial.
