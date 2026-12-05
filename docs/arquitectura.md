@@ -22,13 +22,15 @@ SistemaEcommerce/
 ```
 Paquetes funcionales; sin fragmentar excesivamente. Sin config separado inicialmente: cmd/api lee configuración y la inyecta.
 
+Las versiones y dependencias aprobadas, junto con las convenciones de configuración y pruebas, están registradas en [decisiones técnicas](decisiones-tecnicas.md): Go 1.27.4, `modernc.org/sqlite`, Goose, bcrypt, React 19.3, Vite 8.4.1, JavaScript/JSX y Bootstrap 5.3.9.
+
 ## Capas
 Dominio: entidades/reglas/errores sin dependencias externas. Aplicación: casos de uso. Puertos: interfaces consumidoras. Infraestructura: SQLite/migraciones/repositorios. HTTP: rutas/DTO/validación/middleware/mapeo errores. Presentación React: interfaz y estado local. Dependencias HTTP → aplicación → dominio/puertos; SQLite implementa puertos.
 
 ## Decisiones y concurrencia
-Carrito React/localStorage, sin tabla/repositorio/endpoints. Confirmación envía IDs/cantidades; Go recalcula con SQLite. USD, centavos enteros. CustomerInfo exige nombre/teléfono, correo opcional. DeliveryInfo representa pickup sin dirección; React no muestra selector. Preparar extensión futura de modalidad sin añadir campos de domicilio ahora.
+Carrito React/localStorage, sin tabla/repositorio/endpoints. Confirmación envía IDs/cantidades; Go recalcula con SQLite. USD, centavos enteros. CustomerInfo exige nombre/teléfono, correo opcional. DeliveryInfo representa pickup sin dirección; React no muestra selector. Preparar extensión futura de modalidad sin añadir campos de domicilio ahora. Versiones de herramientas y configuración del entorno están en [decisiones técnicas](decisiones-tecnicas.md).
 Estados `pending`, `completed`, `cancelled`; stock descuenta al confirmar y los pendientes consumen stock sin vencimiento automático. Solo cancelar pending. Completar retiro y crear venta en misma transacción. Omitir SKU/categorías. No exigir motivo de ajuste mientras no exista auditoría persistente. Las líneas conservan instantáneas de precio/descripción.
-Agrupar productos repetidos y sumar cantidades antes de validar/descontar. Actualización condicional stock >= cantidad, revisar RowsAffected: 1 éxito, 0 insuficiente/inexistente, >1 anomalía. Rechazar cantidad no positiva y desbordamiento. SQLite serializa escritores: transacciones breves, espera acotada lock/busy según driver; propagar error y si se reintenta, repetir transacción completa con límite.
+Agrupar productos repetidos y sumar cantidades antes de validar/descontar. Actualización condicional stock >= cantidad, revisar RowsAffected: 1 éxito, 0 insuficiente/inexistente, >1 anomalía. Rechazar cantidad no positiva y desbordamiento. SQLite serializa escritores: una instancia, archivo persistente único, transacciones breves y `busy_timeout` configurado por conexión. Tratar `SQLITE_BUSY` explícitamente; si se reintenta, repetir transacción completa con límite. Ver [decisiones técnicas](decisiones-tecnicas.md).
 
 ## Transacciones
 Transactor.WithinTransaction(ctx, callback) entrega repositorios atados al mismo *sql.Tx. Pedido, inventario y venta comparten unidad de trabajo. Error callback => rollback y propagación; éxito => commit; propagar también error de commit. context.Context fluye por servicios/repositorios. Sin escrituras fuera de la transacción para una operación atómica.
