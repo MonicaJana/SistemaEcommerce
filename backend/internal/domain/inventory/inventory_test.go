@@ -69,11 +69,17 @@ func TestInventoryAdjustDelta(t *testing.T) {
 	if err := item.Adjust(3); err != nil || item.Stock() != 5 {
 		t.Fatalf("Adjust(3) = stock %d, error %v", item.Stock(), err)
 	}
-	if err := item.Adjust(math.MinInt64); !errors.Is(err, ErrInsufficientStock) {
+	if err := item.Adjust(math.MinInt64); !errors.Is(err, ErrInsufficientStock) || errors.Is(err, ErrInvalidQuantity) {
 		t.Fatalf("Adjust(MinInt64) error = %v, want ErrInsufficientStock", err)
 	}
 	if item.Stock() != 5 {
 		t.Fatal("invalid adjustment changed stock")
+	}
+	if err := item.Adjust(math.MaxInt64); !errors.Is(err, ErrStockOverflow) {
+		t.Fatalf("Adjust(MaxInt64) error = %v, want ErrStockOverflow", err)
+	}
+	if item.Stock() != 5 {
+		t.Fatal("overflowing adjustment changed stock")
 	}
 }
 

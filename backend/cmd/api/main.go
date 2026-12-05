@@ -24,9 +24,15 @@ func run() error {
 		return err
 	}
 
+	db, err := openDatabase(cfg.dbPath)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: logLevel(cfg.logLevel)}))
 	slog.SetDefault(logger)
-	logger.Info("Configuración válida; la API aún no tiene rutas", "address", cfg.httpAddr, "environment", cfg.appEnv)
+	logger.Info("Base SQLite lista; la API aún no tiene rutas", "address", cfg.httpAddr, "environment", cfg.appEnv, "database", cfg.dbPath)
 
 	server := &http.Server{
 		Addr:              cfg.httpAddr,

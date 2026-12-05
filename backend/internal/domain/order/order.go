@@ -30,6 +30,7 @@ var (
 	ErrInvalidQuantity       = errors.New("cantidad inválida")
 	ErrInvalidMoney          = errors.New("importe inválido")
 	ErrMoneyOverflow         = errors.New("desbordamiento al calcular importes")
+	ErrQuantityOverflow      = errors.New("desbordamiento al sumar cantidades")
 	ErrInvalidTransition     = errors.New("transición de estado no permitida")
 	ErrOrderNotCancelable    = errors.New("pedido no cancelable")
 	ErrOrderNotCompletable   = errors.New("pedido no completable")
@@ -140,8 +141,14 @@ type Order struct {
 
 func NewOrder(id ID, customer CustomerInfo, delivery DeliveryInfo, items []OrderItem, createdAt time.Time) (Order, error) {
 	id = ID(strings.TrimSpace(string(id)))
-	if id == "" || !customer.valid() || !delivery.valid() || len(items) == 0 || createdAt.IsZero() {
+	if id == "" || len(items) == 0 || createdAt.IsZero() {
 		return Order{}, ErrInvalidOrder
+	}
+	if !customer.valid() {
+		return Order{}, ErrInvalidCustomerInfo
+	}
+	if !delivery.valid() {
+		return Order{}, ErrInvalidDeliveryInfo
 	}
 
 	groupedItems, err := groupDuplicateItems(items)
@@ -212,7 +219,7 @@ func groupDuplicateItems(items []OrderItem) ([]OrderItem, error) {
 			return nil, ErrConflictingDuplicates
 		}
 		if current.quantity > math.MaxInt64-item.quantity {
-			return nil, ErrMoneyOverflow
+			return nil, ErrQuantityOverflow
 		}
 		merged, err := NewOrderItem(current.productID, current.description, current.quantity+item.quantity, current.unitPriceCents)
 		if err != nil {
@@ -255,7 +262,10 @@ func sumLineTotals(items []OrderItem) (int64, error) {
 }
 
 func multiplyMoney(unitPriceCents, quantity int64) (int64, error) {
-	if quantity <= 0 || unitPriceCents < 0 {
+	if quantity <= 0 {
+		return 0, ErrInvalidQuantity
+	}
+	if unitPriceCents < 0 {
 		return 0, ErrInvalidMoney
 	}
 	if unitPriceCents != 0 && quantity > math.MaxInt64/unitPriceCents {

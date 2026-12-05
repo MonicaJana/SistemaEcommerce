@@ -36,6 +36,15 @@ func (i SaleItem) Quantity() int64       { return i.quantity }
 func (i SaleItem) UnitPriceCents() int64 { return i.unitPriceCents }
 func (i SaleItem) LineTotalCents() int64 { return i.lineTotalCents }
 
+// NewSaleItem validates a historical sale line loaded from a persistence adapter.
+func NewSaleItem(productID product.ID, description string, quantity, unitPriceCents, lineTotalCents int64) (SaleItem, error) {
+	item := SaleItem{productID: productID, description: strings.TrimSpace(description), quantity: quantity, unitPriceCents: unitPriceCents, lineTotalCents: lineTotalCents}
+	if err := item.validate(); err != nil {
+		return SaleItem{}, err
+	}
+	return item, nil
+}
+
 type Sale struct {
 	id         ID
 	orderID    order.ID
@@ -65,19 +74,20 @@ func NewFromCompletedOrder(id ID, completedOrder order.Order, soldAt time.Time) 
 	saleItems := make([]SaleItem, 0, len(items))
 	var total int64
 	for _, item := range items {
-		if item.Quantity() <= 0 || item.UnitPriceCents() < 0 || item.LineTotalCents() < 0 {
-			return Sale{}, ErrInvalidAmount
-		}
-		if total > math.MaxInt64-item.LineTotalCents() {
-			return Sale{}, ErrSaleOverflow
-		}
-		total += item.LineTotalCents()
-		saleItems = append(saleItems, SaleItem{
+		line := SaleItem{
 			productID: item.ProductID(), description: item.Description(), quantity: item.Quantity(),
 			unitPriceCents: item.UnitPriceCents(), lineTotalCents: item.LineTotalCents(),
-		})
+		}
+		if err := line.validate(); err != nil {
+			return Sale{}, err
+		}
+		if total > math.MaxInt64-line.lineTotalCents {
+			return Sale{}, ErrSaleOverflow
+		}
+		total += line.lineTotalCents
+		saleItems = append(saleItems, line)
 	}
-	if total != completedOrder.TotalCents() {
+	if completedOrder.TotalCents() < 0 || total != completedOrder.TotalCents() {
 		return Sale{}, fmt.Errorf("%w: total no coincide con el pedido", ErrInvalidSale)
 	}
 	return Sale{id: id, orderID: completedOrder.ID(), items: saleItems, totalCents: total, soldAt: soldAt}, nil
@@ -88,3 +98,40 @@ func (s Sale) OrderID() order.ID { return s.orderID }
 func (s Sale) Items() []SaleItem { return append([]SaleItem(nil), s.items...) }
 func (s Sale) TotalCents() int64 { return s.totalCents }
 func (s Sale) SoldAt() time.Time { return s.soldAt }
+
+// Reconstitute rebuilds a sale from its own persisted snapshot and checks its invariants.
+func Reconstitute(id ID, orderID order.ID, items []SaleItem, totalCents int64, soldAt time.Time) (Sale, error) {
+	id = ID(strings.TrimSpace(string(id)))
+	orderID = order.ID(strings.TrimSpace(string(orderID)))
+	if id == "" || orderID == "" || soldAt.IsZero() || len(items) == 0 || totalCents < 0 {
+		return Sale{}, ErrInvalidSale
+	}
+	var sum int64
+	copyItems := append([]SaleItem(nil), items...)
+	for _, item := range copyItems {
+		if err := item.validate(); err != nil {
+			return Sale{}, err
+		}
+		if sum > math.MaxInt64-item.lineTotalCents {
+			return Sale{}, ErrSaleOverflow
+		}
+		sum += item.lineTotalCents
+	}
+	if sum != totalCents {
+		return Sale{}, ErrInvalidSale
+	}
+	return Sale{id: id, orderID: orderID, items: copyItems, totalCents: totalCents, soldAt: soldAt}, nil
+}
+
+func (i SaleItem) validate() error {
+	if strings.TrimSpace(string(i.productID)) == "" || strings.TrimSpace(i.description) == "" || i.quantity <= 0 || i.unitPriceCents < 0 || i.lineTotalCents < 0 {
+		return ErrInvalidAmount
+	}
+	if i.unitPriceCents != 0 && i.quantity > math.MaxInt64/i.unitPriceCents {
+		return ErrSaleOverflow
+	}
+	if i.unitPriceCents*i.quantity != i.lineTotalCents {
+		return ErrInvalidAmount
+	}
+	return nil
+}

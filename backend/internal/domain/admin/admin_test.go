@@ -22,6 +22,14 @@ func TestAdminProtectsPasswordHash(t *testing.T) {
 	if !bytes.Equal(value.PasswordHash(), []byte("bcrypt-hash")) {
 		t.Fatal("PasswordHash() exposed the internal hash slice")
 	}
+	newHash := []byte("new-bcrypt-hash")
+	if err := value.ChangePasswordHash(newHash); err != nil {
+		t.Fatal(err)
+	}
+	newHash[0] = 'X'
+	if !bytes.Equal(value.PasswordHash(), []byte("new-bcrypt-hash")) {
+		t.Fatal("ChangePasswordHash() retained the caller's mutable hash slice")
+	}
 	if err := value.ChangePasswordHash(nil); !errors.Is(err, ErrInvalidAdmin) {
 		t.Fatalf("ChangePasswordHash(empty) error = %v, want ErrInvalidAdmin", err)
 	}
@@ -74,6 +82,9 @@ func TestSessionExpiresAfterAbsoluteEightHours(t *testing.T) {
 	if err := session.EnsureActiveAt(session.ExpiresAt().Add(-time.Nanosecond)); err != nil {
 		t.Fatalf("session expired before deadline: %v", err)
 	}
+	if err := session.EnsureActiveAt(createdAt.Add(-time.Nanosecond)); !errors.Is(err, ErrInvalidSession) {
+		t.Fatalf("EnsureActiveAt(before creation) error = %v, want ErrInvalidSession", err)
+	}
 	if err := session.EnsureActiveAt(session.ExpiresAt()); !errors.Is(err, ErrSessionExpired) {
 		t.Fatalf("EnsureActiveAt(deadline) error = %v, want ErrSessionExpired", err)
 	}
@@ -85,5 +96,38 @@ func TestSessionRequiresIdentifiersAndCSRF(t *testing.T) {
 	}
 	if _, err := NewSession("hash", "a-1", "", time.Now()); !errors.Is(err, ErrInvalidSession) {
 		t.Fatalf("NewSession(empty CSRF) error = %v, want ErrInvalidSession", err)
+	}
+	valid, err := NewSession("hash", "a-1", "csrf", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := valid.EnsureActiveAt(time.Time{}); !errors.Is(err, ErrInvalidSession) {
+		t.Fatalf("EnsureActiveAt(zero time) error = %v, want ErrInvalidSession", err)
+	}
+}
+
+func TestSessionRejectsIncoherentCreationAndExpiryTimes(t *testing.T) {
+	createdAt := time.Date(2026, 4, 1, 9, 0, 0, 0, time.UTC)
+	valid, err := NewSession("hash", "a-1", "csrf", createdAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name   string
+		mutate func(*Session)
+	}{
+		{name: "missing creation time", mutate: func(s *Session) { s.createdAt = time.Time{} }},
+		{name: "expiry before creation", mutate: func(s *Session) { s.expiresAt = s.createdAt.Add(-time.Second) }},
+		{name: "expiry too early", mutate: func(s *Session) { s.expiresAt = s.createdAt.Add(SessionLifetime - time.Second) }},
+		{name: "expiry too late", mutate: func(s *Session) { s.expiresAt = s.createdAt.Add(SessionLifetime + time.Second) }},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			value := valid
+			test.mutate(&value)
+			if err := value.EnsureActiveAt(createdAt); !errors.Is(err, ErrInvalidSession) {
+				t.Fatalf("EnsureActiveAt() error = %v, want ErrInvalidSession", err)
+			}
+		})
 	}
 }

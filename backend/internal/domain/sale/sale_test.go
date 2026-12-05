@@ -2,6 +2,7 @@ package sale
 
 import (
 	"errors"
+	"math"
 	"testing"
 	"time"
 
@@ -68,6 +69,29 @@ func TestSaleRejectsTimeBeforeCompletion(t *testing.T) {
 	completed := completedOrder(t)
 	if _, err := NewFromCompletedOrder("s-1", completed, completed.CreatedAt()); !errors.Is(err, ErrInvalidSale) {
 		t.Fatalf("NewFromCompletedOrder(early) error = %v, want ErrInvalidSale", err)
+	}
+}
+
+func TestSaleItemValidatesLineAmount(t *testing.T) {
+	tests := []struct {
+		name string
+		item SaleItem
+		want error
+	}{
+		{name: "valid cents", item: SaleItem{productID: "p-1", description: "A", quantity: 2, unitPriceCents: 125, lineTotalCents: 250}},
+		{name: "missing product", item: SaleItem{description: "A", quantity: 1, unitPriceCents: 1, lineTotalCents: 1}, want: ErrInvalidAmount},
+		{name: "negative quantity", item: SaleItem{productID: "p-1", description: "A", quantity: -1, unitPriceCents: 1, lineTotalCents: 0}, want: ErrInvalidAmount},
+		{name: "negative price", item: SaleItem{productID: "p-1", description: "A", quantity: 1, unitPriceCents: -1, lineTotalCents: 0}, want: ErrInvalidAmount},
+		{name: "line total mismatch", item: SaleItem{productID: "p-1", description: "A", quantity: 2, unitPriceCents: 125, lineTotalCents: 249}, want: ErrInvalidAmount},
+		{name: "line multiplication overflow", item: SaleItem{productID: "p-1", description: "A", quantity: 2, unitPriceCents: math.MaxInt64, lineTotalCents: 0}, want: ErrSaleOverflow},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			err := test.item.validate()
+			if !errors.Is(err, test.want) {
+				t.Fatalf("validate() error = %v, want %v", err, test.want)
+			}
+		})
 	}
 }
 

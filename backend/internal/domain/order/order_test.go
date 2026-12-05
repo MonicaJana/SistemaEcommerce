@@ -140,7 +140,7 @@ func TestNewRejectsInvalidAndOverflowingOrders(t *testing.T) {
 	}{
 		{name: "empty", want: ErrInvalidOrder},
 		{name: "zero value item", items: []OrderItem{{}}, want: ErrInvalidOrder},
-		{name: "duplicate quantity overflow", items: []OrderItem{maxLine, oneMore}, want: ErrMoneyOverflow},
+		{name: "duplicate quantity overflow", items: []OrderItem{maxLine, oneMore}, want: ErrQuantityOverflow},
 		{name: "total overflow", items: []OrderItem{maxPriceLine, oneCentLine}, want: ErrMoneyOverflow},
 		{name: "conflicting duplicate snapshots", items: []OrderItem{firstSnapshot, secondSnapshot}, want: ErrConflictingDuplicates},
 	}
@@ -153,8 +153,11 @@ func TestNewRejectsInvalidAndOverflowingOrders(t *testing.T) {
 		})
 	}
 
-	if _, err := NewOrder("o-1", CustomerInfo{}, validDelivery(t), []OrderItem{newItem(t, "p-1", "A", 1, 1)}, createdAt); !errors.Is(err, ErrInvalidOrder) {
-		t.Fatalf("invalid customer error = %v, want ErrInvalidOrder", err)
+	if _, err := NewOrder("o-1", CustomerInfo{}, validDelivery(t), []OrderItem{newItem(t, "p-1", "A", 1, 1)}, createdAt); !errors.Is(err, ErrInvalidCustomerInfo) {
+		t.Fatalf("invalid customer error = %v, want ErrInvalidCustomerInfo", err)
+	}
+	if _, err := NewOrder("o-1", validCustomer(t), DeliveryInfo{}, []OrderItem{newItem(t, "p-1", "A", 1, 1)}, createdAt); !errors.Is(err, ErrInvalidDeliveryInfo) {
+		t.Fatalf("invalid delivery error = %v, want ErrInvalidDeliveryInfo", err)
 	}
 }
 

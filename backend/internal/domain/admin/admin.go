@@ -18,7 +18,7 @@ var (
 	ErrSessionExpired     = errors.New("sesión expirada")
 )
 
-// Admin conserva el hash privado y solo permite reemplazarlo por un hash válido.
+// Admin conserva el hash privado y copia sus bytes para evitar alias mutables.
 type Admin struct {
 	id           ID
 	username     string
@@ -88,19 +88,25 @@ func NewSession(idHash string, adminID ID, csrfToken string, createdAt time.Time
 	}, nil
 }
 
-func (s Session) IDHash() string               { return s.idHash }
-func (s Session) AdminID() ID                  { return s.adminID }
-func (s Session) CSRFToken() string            { return s.csrfToken }
-func (s Session) CreatedAt() time.Time         { return s.createdAt }
-func (s Session) ExpiresAt() time.Time         { return s.expiresAt }
-func (s Session) ExpiredAt(now time.Time) bool { return !now.Before(s.expiresAt) }
+func (s Session) IDHash() string       { return s.idHash }
+func (s Session) AdminID() ID          { return s.adminID }
+func (s Session) CSRFToken() string    { return s.csrfToken }
+func (s Session) CreatedAt() time.Time { return s.createdAt }
+func (s Session) ExpiresAt() time.Time { return s.expiresAt }
+func (s Session) ExpiredAt(now time.Time) bool {
+	return !s.hasValidLifetime() || now.IsZero() || !now.Before(s.expiresAt)
+}
 
 func (s Session) EnsureActiveAt(now time.Time) error {
-	if s.idHash == "" || s.adminID == "" || s.csrfToken == "" || s.expiresAt.IsZero() {
-		return fmt.Errorf("%w: datos incompletos", ErrInvalidSession)
+	if s.idHash == "" || s.adminID == "" || s.csrfToken == "" || !s.hasValidLifetime() || now.IsZero() || now.Before(s.createdAt) {
+		return fmt.Errorf("%w: datos o vigencia inconsistentes", ErrInvalidSession)
 	}
 	if s.ExpiredAt(now) {
 		return ErrSessionExpired
 	}
 	return nil
+}
+
+func (s Session) hasValidLifetime() bool {
+	return !s.createdAt.IsZero() && s.expiresAt.After(s.createdAt) && s.expiresAt.Equal(s.createdAt.Add(SessionLifetime))
 }

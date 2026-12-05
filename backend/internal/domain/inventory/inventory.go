@@ -2,7 +2,6 @@ package inventory
 
 import (
 	"errors"
-	"fmt"
 	"math"
 	"strings"
 
@@ -68,7 +67,7 @@ func (i *InventoryItem) Increase(quantity int64) error {
 	return nil
 }
 
-// Adjust aplica un delta auditado en la capa de aplicación sin permitir stock negativo.
+// Adjust aplica un delta sin permitir que el stock resulte negativo.
 func (i *InventoryItem) Adjust(delta int64) error {
 	if i.productID == "" || i.stock < 0 {
 		return ErrInvalidInventory
@@ -80,7 +79,7 @@ func (i *InventoryItem) Adjust(delta int64) error {
 		return i.Increase(delta)
 	}
 	if delta == math.MinInt64 {
-		return fmt.Errorf("%w: %w", ErrInsufficientStock, ErrInvalidQuantity)
+		return ErrInsufficientStock
 	}
 	return i.Decrease(-delta)
 }
