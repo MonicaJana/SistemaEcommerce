@@ -1,4 +1,4 @@
-// Package sqlite implements application persistence with database/sql and modernc SQLite.
+// Package sqlite implementa la persistencia de datos utilizando database/sql y SQLite.
 package sqlite
 
 import (
@@ -16,10 +16,14 @@ import (
 	_ "modernc.org/sqlite"
 )
 
+// migrationFiles contiene los archivos SQL de migración incluidos en la aplicación.
+// Esto permite ejecutar las migraciones sin depender de archivos externos.
+//
 //go:embed migrations/*.sql
 var migrationFiles embed.FS
 
-// Open opens the persistent database, applies connection pragmas and migrations.
+// Open abre la conexión con la base de datos SQLite, configura sus opciones
+// y ejecuta las migraciones pendientes antes de devolver la conexión.
 func Open(ctx context.Context, path string) (*sql.DB, error) {
 	if strings.TrimSpace(path) == "" {
 		return nil, fmt.Errorf("open SQLite: empty database path")
@@ -39,8 +43,8 @@ func Open(ctx context.Context, path string) (*sql.DB, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open SQLite: %w", err)
 	}
-	// A single application instance and one pooled connection make per-connection
-	// pragmas deterministic and serialize local writes. Transactions use that same connection.
+	// Limita el pool a una conexión para mantener consistentes las configuraciones
+	// de SQLite y evitar escrituras simultáneas desde esta instancia de la aplicación.
 	db.SetMaxOpenConns(1)
 	db.SetMaxIdleConns(1)
 	db.SetConnMaxLifetime(0)
@@ -57,6 +61,9 @@ func Open(ctx context.Context, path string) (*sql.DB, error) {
 	return db, nil
 }
 
+// sqliteDSN construye la cadena de conexión de SQLite.
+// Incluye las opciones necesarias para esperar cuando la base de datos está ocupada
+// y para activar la validación de claves foráneas.
 func sqliteDSN(path string) string {
 	if path == ":memory:" {
 		return "file::memory:?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)"
@@ -72,6 +79,8 @@ func sqliteDSN(path string) string {
 	return u.String()
 }
 
+// applyMigrations configura Goose y ejecuta las migraciones SQL pendientes.
+// Los archivos se obtienen del sistema de archivos integrado en la aplicación.
 func applyMigrations(ctx context.Context, db *sql.DB) error {
 	if err := goose.SetDialect("sqlite3"); err != nil {
 		return fmt.Errorf("configure goose: %w", err)

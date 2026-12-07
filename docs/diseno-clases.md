@@ -11,6 +11,8 @@
 - Admin: usuario, hash bcrypt, activo.
 - Session: admin, expiración, hash ID aleatorio, dato CSRF.
 
+Los IDs persistidos de producto, pedido, venta y administrador son UUID v4 almacenados como `TEXT`; los tipos específicos del dominio continúan siendo aliases de `string`. La sesión conserva `IDHash()` y no incorpora el token del cliente en claro. SQLite usa un UUID técnico separado como clave de fila de sesión.
+
 Relaciones: Product 1:1 InventoryItem; Order 1:N OrderItem; Sale 1:N SaleItem y N:1 Order con unicidad; Admin 1:N Session. CustomerInfo y DeliveryInfo son valores dentro de Order. Carrito no se persiste. Las líneas conservan historia al cambiar producto.
 
 Dinero: USD como entero de centavos (1.25 = 125), nunca float.

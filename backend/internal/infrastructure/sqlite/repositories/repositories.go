@@ -13,6 +13,8 @@ import (
 	"sistemaecommerce/backend/internal/domain/product"
 )
 
+// executor define las operaciones de base de datos que necesitan los repositorios.
+// Permite utilizar tanto una conexión como una transacción SQL.
 type executor interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
@@ -27,8 +29,11 @@ type saleRepo struct{ *repositories }
 type adminRepo struct{ *repositories }
 type sessionRepo struct{ *repositories }
 
-// NewRepositories binds all repository ports to the supplied database connection.
+// NewRepositories crea los repositorios y los vincula con la conexión a la base de datos.
 func NewRepositories(db *sql.DB) ports.TransactionRepositories { return newRepositories(db) }
+
+// newRepositories construye los repositorios que implementan los puertos de persistencia.
+// Todos utilizan el mismo ejecutor para trabajar sobre una conexión o transacción compartida.
 func newRepositories(q executor) ports.TransactionRepositories {
 	r := &repositories{q: q}
 	return ports.TransactionRepositories{

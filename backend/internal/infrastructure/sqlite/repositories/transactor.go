@@ -10,11 +10,15 @@ import (
 	"sistemaecommerce/backend/internal/application/ports"
 )
 
+// transactor administra las transacciones de la base de datos SQLite.
 type transactor struct{ db *sql.DB }
 
-// NewTransactor creates the shared transaction coordinator for SQLite repositories.
+// NewTransactor crea el administrador de transacciones utilizado por los repositorios.
 func NewTransactor(db *sql.DB) ports.Transactor { return &transactor{db: db} }
 
+// WithinTransaction ejecuta una operación dentro de una transacción SQL.
+// Si ocurre un error, revierte los cambios. Si SQLite está ocupado,
+// intenta ejecutar nuevamente la operación hasta alcanzar el límite de intentos.
 func (t *transactor) WithinTransaction(ctx context.Context, callback func(ports.TransactionRepositories) error) error {
 	if callback == nil {
 		return fmt.Errorf("transaction callback is nil")
@@ -45,6 +49,8 @@ func (t *transactor) WithinTransaction(ctx context.Context, callback func(ports.
 	return nil
 }
 
+// withinOnce ejecuta una operación en una única transacción.
+// Confirma los cambios si todo termina correctamente y los revierte si ocurre un error.
 func (t *transactor) withinOnce(ctx context.Context, callback func(ports.TransactionRepositories) error) error {
 	tx, err := t.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -66,9 +72,12 @@ func (t *transactor) withinOnce(ctx context.Context, callback func(ports.Transac
 	return nil
 }
 
+// isBusy identifica errores de SQLite que indican que la base de datos
+// está ocupada o bloqueada temporalmente.
 func isBusy(err error) bool {
 	var coded interface{ Code() int }
 	return errors.As(err, &coded) && (coded.Code()&0xff == 5 || coded.Code()&0xff == 6)
 }
 
+// Comprueba en tiempo de compilación que transactor implemente ports.Transactor.
 var _ ports.Transactor = (*transactor)(nil)

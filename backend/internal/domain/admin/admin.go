@@ -18,7 +18,8 @@ var (
 	ErrSessionExpired     = errors.New("sesión expirada")
 )
 
-// Admin conserva el hash privado y copia sus bytes para evitar alias mutables.
+// Admin representa a un administrador y almacena sus datos de acceso.
+// El hash de la contraseña se mantiene privado para proteger su información.
 type Admin struct {
 	id           ID
 	username     string
@@ -26,6 +27,8 @@ type Admin struct {
 	active       bool
 }
 
+// NewAdmin crea un administrador con sus datos iniciales.
+// Comprueba que los campos sean válidos y guarda una copia del hash de la contraseña.
 func NewAdmin(id ID, username string, passwordHash []byte) (Admin, error) {
 	id = ID(strings.TrimSpace(string(id)))
 	username = strings.TrimSpace(username)
@@ -39,7 +42,8 @@ func (a Admin) ID() ID           { return a.id }
 func (a Admin) Username() string { return a.username }
 func (a Admin) Active() bool     { return a.active }
 
-// PasswordHash devuelve una copia para evitar que el llamador mute el estado interno.
+// PasswordHash devuelve una copia del hash de la contraseña
+// para evitar que se modifique directamente desde fuera.
 func (a Admin) PasswordHash() []byte { return append([]byte(nil), a.passwordHash...) }
 
 func (a *Admin) ChangePasswordHash(passwordHash []byte) error {
@@ -66,7 +70,9 @@ func (a *Admin) Deactivate() error {
 	return nil
 }
 
-// Session representa una sesión opaca con vencimiento absoluto y sin renovación deslizante.
+// Session representa la sesión de un administrador.
+// Guarda su identificador, el administrador asociado y los datos necesarios
+// para validar la sesión y controlar su fecha de vencimiento.
 type Session struct {
 	idHash    string
 	adminID   ID
@@ -75,6 +81,9 @@ type Session struct {
 	expiresAt time.Time
 }
 
+// NewSession crea una sesión para un administrador.
+// Comprueba que los datos sean válidos y establece su vencimiento a partir
+// de la fecha de creación, utilizando el tiempo de duración definido.
 func NewSession(idHash string, adminID ID, csrfToken string, createdAt time.Time) (Session, error) {
 	idHash = strings.TrimSpace(idHash)
 	adminID = ID(strings.TrimSpace(string(adminID)))
@@ -97,6 +106,8 @@ func (s Session) ExpiredAt(now time.Time) bool {
 	return !s.hasValidLifetime() || now.IsZero() || !now.Before(s.expiresAt)
 }
 
+// EnsureActiveAt comprueba que la sesión tenga datos y fechas válidas
+// y que todavía no haya vencido.
 func (s Session) EnsureActiveAt(now time.Time) error {
 	if s.idHash == "" || s.adminID == "" || s.csrfToken == "" || !s.hasValidLifetime() || now.IsZero() || now.Before(s.createdAt) {
 		return fmt.Errorf("%w: datos o vigencia inconsistentes", ErrInvalidSession)
@@ -107,6 +118,8 @@ func (s Session) EnsureActiveAt(now time.Time) error {
 	return nil
 }
 
+// hasValidLifetime comprueba que las fechas de creación y vencimiento
+// sean coherentes y que la duración de la sesión sea la establecida.
 func (s Session) hasValidLifetime() bool {
 	return !s.createdAt.IsZero() && s.expiresAt.After(s.createdAt) && s.expiresAt.Equal(s.createdAt.Add(SessionLifetime))
 }

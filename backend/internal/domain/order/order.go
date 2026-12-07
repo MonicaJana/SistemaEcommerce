@@ -37,13 +37,17 @@ var (
 	ErrConflictingDuplicates = errors.New("líneas duplicadas tienen instantáneas distintas")
 )
 
-// CustomerInfo es un valor asociado a Order, no una entidad persistente propia.
+// CustomerInfo almacena los datos de contacto del cliente asociados a un pedido.
+// Incluye su nombre, teléfono y correo electrónico.
 type CustomerInfo struct {
 	name  string
 	phone string
 	email string
 }
 
+// NewCustomerInfo crea los datos de contacto del cliente.
+// Comprueba que el nombre y el teléfono estén presentes y que el correo,
+// si se proporciona, tenga un formato válido.
 func NewCustomerInfo(name, phone, email string) (CustomerInfo, error) {
 	name = strings.TrimSpace(name)
 	phone = strings.TrimSpace(phone)
@@ -64,6 +68,8 @@ func (c CustomerInfo) Name() string  { return c.name }
 func (c CustomerInfo) Phone() string { return c.phone }
 func (c CustomerInfo) Email() string { return c.email }
 
+// valid comprueba que los datos de contacto del cliente sean correctos.
+// El correo electrónico es opcional, pero debe tener un formato válido si se proporciona.
 func (c CustomerInfo) valid() bool {
 	if strings.TrimSpace(c.name) == "" || strings.TrimSpace(c.phone) == "" {
 		return false
@@ -75,11 +81,14 @@ func (c CustomerInfo) valid() bool {
 	return err == nil && parsed.Address == c.email
 }
 
-// DeliveryInfo limita la modalidad inicial a retiro local.
+// DeliveryInfo almacena la modalidad de entrega del pedido.
+// Actualmente, el sistema permite únicamente el retiro en el local.
 type DeliveryInfo struct {
 	method DeliveryMethod
 }
 
+// NewDeliveryInfo crea la información de entrega del pedido.
+// Comprueba que la modalidad seleccionada sea una opción permitida.
 func NewDeliveryInfo(method DeliveryMethod) (DeliveryInfo, error) {
 	if method != Pickup {
 		return DeliveryInfo{}, ErrInvalidDeliveryInfo
@@ -90,7 +99,9 @@ func NewDeliveryInfo(method DeliveryMethod) (DeliveryInfo, error) {
 func (d DeliveryInfo) Method() DeliveryMethod { return d.method }
 func (d DeliveryInfo) valid() bool            { return d.method == Pickup }
 
-// OrderItem conserva precio y descripción de producto tal como estaban al crear el pedido.
+// OrderItem representa un producto incluido en un pedido.
+// Conserva su descripción y precio original para mantener los datos
+// que tenía el producto al momento de realizar la compra.
 type OrderItem struct {
 	productID      product.ID
 	description    string
@@ -99,6 +110,9 @@ type OrderItem struct {
 	lineTotalCents int64
 }
 
+// NewOrderItem crea una línea de pedido con los datos del producto.
+// Valida el identificador, la descripción, la cantidad y el precio.
+// También calcula el importe total de la línea.
 func NewOrderItem(productID product.ID, description string, quantity, unitPriceCents int64) (OrderItem, error) {
 	productID = product.ID(strings.TrimSpace(string(productID)))
 	description = strings.TrimSpace(description)
@@ -127,6 +141,9 @@ func (i OrderItem) Quantity() int64       { return i.quantity }
 func (i OrderItem) UnitPriceCents() int64 { return i.unitPriceCents }
 func (i OrderItem) LineTotalCents() int64 { return i.lineTotalCents }
 
+// Order representa un pedido realizado por un cliente.
+// Almacena sus datos, los productos solicitados, el importe total,
+// su estado actual y las fechas de creación, finalización o cancelación.
 type Order struct {
 	id          ID
 	customer    CustomerInfo
@@ -139,6 +156,9 @@ type Order struct {
 	cancelledAt time.Time
 }
 
+// NewOrder crea un pedido con los datos del cliente y los productos seleccionados.
+// Valida la información recibida, agrupa los productos repetidos,
+// calcula el importe total y establece el estado inicial como pendiente.
 func NewOrder(id ID, customer CustomerInfo, delivery DeliveryInfo, items []OrderItem, createdAt time.Time) (Order, error) {
 	id = ID(strings.TrimSpace(string(id)))
 	if id == "" || len(items) == 0 || createdAt.IsZero() {
@@ -176,6 +196,9 @@ func (o Order) Items() []OrderItem             { return append([]OrderItem(nil),
 func (o Order) CompletedAt() (time.Time, bool) { return o.completedAt, !o.completedAt.IsZero() }
 func (o Order) CancelledAt() (time.Time, bool) { return o.cancelledAt, !o.cancelledAt.IsZero() }
 
+// Complete marca el pedido como completado.
+// Solo permite completar pedidos pendientes y registra la fecha
+// en que se realizó el cambio de estado.
 func (o *Order) Complete(at time.Time) error {
 	if o.status != Pending {
 		return fmt.Errorf("%w: %w", ErrOrderNotCompletable, ErrInvalidTransition)
@@ -188,6 +211,9 @@ func (o *Order) Complete(at time.Time) error {
 	return nil
 }
 
+// Cancel marca el pedido como cancelado.
+// Solo permite cancelar pedidos pendientes y registra la fecha
+// en que se realizó la cancelación.
 func (o *Order) Cancel(at time.Time) error {
 	if o.status != Pending {
 		return fmt.Errorf("%w: %w", ErrOrderNotCancelable, ErrInvalidTransition)
@@ -200,6 +226,9 @@ func (o *Order) Cancel(at time.Time) error {
 	return nil
 }
 
+// groupDuplicateItems agrupa las líneas que pertenecen al mismo producto.
+// Suma sus cantidades cuando tienen la misma descripción y precio.
+// Si los datos del mismo producto son diferentes, devuelve un error.
 func groupDuplicateItems(items []OrderItem) ([]OrderItem, error) {
 	grouped := make([]OrderItem, 0, len(items))
 	indexByProduct := make(map[product.ID]int, len(items))
@@ -230,6 +259,9 @@ func groupDuplicateItems(items []OrderItem) ([]OrderItem, error) {
 	return grouped, nil
 }
 
+// validate comprueba que los datos de una línea de pedido sean válidos.
+// También verifica que el importe total coincida con el precio unitario
+// multiplicado por la cantidad.
 func (i OrderItem) validate() error {
 	if i.productID == "" || strings.TrimSpace(i.description) == "" {
 		return ErrInvalidOrder
@@ -250,6 +282,8 @@ func (i OrderItem) validate() error {
 	return nil
 }
 
+// sumLineTotals suma los importes de todas las líneas del pedido.
+// Comprueba que el resultado no supere el valor máximo permitido.
 func sumLineTotals(items []OrderItem) (int64, error) {
 	var total int64
 	for _, item := range items {
@@ -261,6 +295,9 @@ func sumLineTotals(items []OrderItem) (int64, error) {
 	return total, nil
 }
 
+// multiplyMoney calcula el importe de una línea multiplicando
+// el precio unitario por la cantidad de productos.
+// Valida los valores y comprueba que el resultado no exceda el límite permitido.
 func multiplyMoney(unitPriceCents, quantity int64) (int64, error) {
 	if quantity <= 0 {
 		return 0, ErrInvalidQuantity

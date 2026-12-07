@@ -36,8 +36,12 @@ Agrupar productos repetidos y sumar cantidades antes de validar/descontar. Actua
 Transactor.WithinTransaction(ctx, callback) entrega repositorios atados al mismo *sql.Tx. Pedido, inventario y venta comparten unidad de trabajo. Error callback => rollback y propagación; éxito => commit; propagar también error de commit. context.Context fluye por servicios/repositorios. Sin escrituras fuera de la transacción para una operación atómica.
 
 ## Seguridad
-Sesiones SQLite, expiración absoluta 8h; ID aleatorio, guardar hash. Cookie HttpOnly, Secure en producción, SameSite=Lax inicial. CSRF asociado a sesión: login o GET /admin/auth/session devuelve token JSON; React lo guarda en memoria y lo manda en X-CSRF-Token para mutaciones. Middleware valida token y origen; CORS explícito.
-Bcrypt, sin registro público. cmd/admin-init solicita contraseña oculta en terminal, verifica/aplica migraciones con la misma configuración DB de API, falla si ya existe admin y persiste hash.
+Sesiones SQLite, expiración absoluta 8h; ID aleatorio del cliente, guardar hash y nunca el valor claro. `sessions.id` es un UUID técnico de la fila; `sessions.id_hash` identifica el token opaco recibido por la aplicación. Cookie HttpOnly, Secure en producción, SameSite=Lax inicial. CSRF asociado a sesión: login o GET /admin/auth/session devuelve token JSON; React lo guarda en memoria y lo manda en X-CSRF-Token para mutaciones. Middleware valida token y origen; CORS explícito.
+Bcrypt, sin registro público. El punto de entrada `cmd/admin-init` actualmente abre la base y aplica migraciones; la solicitud oculta de contraseña y persistencia del administrador se completará junto con el servicio de aplicación, para no incorporar lógica de negocio dentro de esta etapa de infraestructura.
 
 ## Despliegue
 Variables de entorno, .env.example sin secretos, SQLite en volumen persistente; no compartir archivo entre réplicas. Docker futuro. Producción: HTTPS, cookie Secure, CORS limitado, secretos externos, migraciones controladas. Una instancia como supuesto inicial.
+
+## Persistencia implementada
+
+Los IDs persistidos son UUID v4 en `TEXT`; el dominio mantiene sus aliases `string` tipados. La generación está aislada en `application/identity` y no usa SQLite. La migración inicial crea productos/inventario, pedidos/líneas, ventas/líneas, administradores y sesiones con claves foráneas, checks de importes/estados, inventario no negativo y unicidad de venta por pedido. Las lecturas de venta reconstruyen la instantánea de `sale_items`, no la del pedido actual. SQLite se abre desde `cmd/api` y `cmd/admin-init`, habilita claves foráneas y `busy_timeout` por conexión, y ejecuta Goose al iniciar.
