@@ -310,13 +310,17 @@ type memoryDB struct {
 	failInventoryCreate   error
 	failInventoryIncrease error
 	failOrderCreate       error
+	failSaleCreate        error
+	admins                map[admin.ID]admin.Admin
+	sessions              map[string]admin.Session
+	sales                 map[sale.ID]sale.Sale
 }
 
 func newMemoryDB() *memoryDB {
-	return &memoryDB{products: map[product.ID]product.Product{}, stock: map[product.ID]int64{}, orders: map[order.ID]order.Order{}}
+	return &memoryDB{products: map[product.ID]product.Product{}, stock: map[product.ID]int64{}, orders: map[order.ID]order.Order{}, admins: map[admin.ID]admin.Admin{}, sessions: map[string]admin.Session{}, sales: map[sale.ID]sale.Sale{}}
 }
 func (d *memoryDB) clone() *memoryDB {
-	c := &memoryDB{products: map[product.ID]product.Product{}, stock: map[product.ID]int64{}, orders: map[order.ID]order.Order{}, failProductCreate: d.failProductCreate, failProductUpdate: d.failProductUpdate, failInventoryCreate: d.failInventoryCreate, failInventoryIncrease: d.failInventoryIncrease, failOrderCreate: d.failOrderCreate}
+	c := &memoryDB{products: map[product.ID]product.Product{}, stock: map[product.ID]int64{}, orders: map[order.ID]order.Order{}, admins: map[admin.ID]admin.Admin{}, sessions: map[string]admin.Session{}, sales: map[sale.ID]sale.Sale{}, failProductCreate: d.failProductCreate, failProductUpdate: d.failProductUpdate, failInventoryCreate: d.failInventoryCreate, failInventoryIncrease: d.failInventoryIncrease, failOrderCreate: d.failOrderCreate, failSaleCreate: d.failSaleCreate}
 	for k, v := range d.products {
 		c.products[k] = v
 	}
@@ -326,12 +330,24 @@ func (d *memoryDB) clone() *memoryDB {
 	for k, v := range d.orders {
 		c.orders[k] = v
 	}
+	for k, v := range d.admins {
+		c.admins[k] = v
+	}
+	for k, v := range d.sessions {
+		c.sessions[k] = v
+	}
+	for k, v := range d.sales {
+		c.sales[k] = v
+	}
 	return c
 }
 func (d *memoryDB) commit(c *memoryDB) {
 	d.products = c.products
 	d.stock = c.stock
 	d.orders = c.orders
+	d.admins = c.admins
+	d.sessions = c.sessions
+	d.sales = c.sales
 }
 
 type memoryProductRepo struct{ db *memoryDB }
@@ -515,32 +531,91 @@ func (t mutatingTransactor) WithinTransaction(ctx context.Context, callback func
 }
 
 func memoryRepositories(db *memoryDB) ports.TransactionRepositories {
-	return ports.TransactionRepositories{Products: memoryProductRepo{db}, Inventory: memoryInventoryRepo{db}, Orders: memoryOrderRepo{db}, Sales: memorySaleRepo{}, Admins: memoryAdminRepo{}, Sessions: memorySessionRepo{}}
+	return ports.TransactionRepositories{Products: memoryProductRepo{db}, Inventory: memoryInventoryRepo{db}, Orders: memoryOrderRepo{db}, Sales: memorySaleRepo{db}, Admins: memoryAdminRepo{db}, Sessions: memorySessionRepo{db}}
 }
 
-type memorySaleRepo struct{}
+type memorySaleRepo struct{ db *memoryDB }
 
-func (memorySaleRepo) Create(context.Context, sale.Sale) error { return nil }
-func (memorySaleRepo) FindByID(context.Context, sale.ID) (sale.Sale, error) {
+func (r memorySaleRepo) Create(_ context.Context, v sale.Sale) error {
+	if r.db.failSaleCreate != nil {
+		return r.db.failSaleCreate
+	}
+	for _, old := range r.db.sales {
+		if old.OrderID() == v.OrderID() {
+			return sale.ErrDuplicateSale
+		}
+	}
+	r.db.sales[v.ID()] = v
+	return nil
+}
+func (r memorySaleRepo) FindByID(_ context.Context, id sale.ID) (sale.Sale, error) {
+	if v, ok := r.db.sales[id]; ok {
+		return v, nil
+	}
 	return sale.Sale{}, ports.ErrNotFound
 }
-func (memorySaleRepo) FindByOrderID(context.Context, order.ID) (sale.Sale, error) {
+func (r memorySaleRepo) FindByOrderID(_ context.Context, id order.ID) (sale.Sale, error) {
+	for _, v := range r.db.sales {
+		if v.OrderID() == id {
+			return v, nil
+		}
+	}
 	return sale.Sale{}, ports.ErrNotFound
 }
-func (memorySaleRepo) List(context.Context) ([]sale.Sale, error) { return nil, nil }
+func (r memorySaleRepo) List(context.Context) ([]sale.Sale, error) {
+	out := make([]sale.Sale, 0, len(r.db.sales))
+	for _, v := range r.db.sales {
+		out = append(out, v)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID() < out[j].ID() })
+	return out, nil
+}
 
-type memoryAdminRepo struct{}
+type memoryAdminRepo struct{ db *memoryDB }
 
-func (memoryAdminRepo) FindByUsername(context.Context, string) (admin.Admin, error) {
+func (r memoryAdminRepo) FindByUsername(_ context.Context, username string) (admin.Admin, error) {
+	for _, v := range r.db.admins {
+		if v.Username() == username {
+			return v, nil
+		}
+	}
 	return admin.Admin{}, ports.ErrNotFound
 }
-func (memoryAdminRepo) CreateInitial(context.Context, admin.Admin) error { return nil }
+func (r memoryAdminRepo) CreateInitial(_ context.Context, v admin.Admin) error {
+	if len(r.db.admins) > 0 {
+		return admin.ErrAdminAlreadyExists
+	}
+	r.db.admins[v.ID()] = v
+	return nil
+}
 
-type memorySessionRepo struct{}
+type memorySessionRepo struct{ db *memoryDB }
 
-func (memorySessionRepo) Save(context.Context, admin.Session) error { return nil }
-func (memorySessionRepo) FindByHash(context.Context, string) (admin.Session, error) {
+func (r memorySessionRepo) Save(_ context.Context, v admin.Session) error {
+	if _, ok := r.db.sessions[v.IDHash()]; ok {
+		return ports.ErrConflict
+	}
+	r.db.sessions[v.IDHash()] = v
+	return nil
+}
+func (r memorySessionRepo) FindByHash(_ context.Context, hash string) (admin.Session, error) {
+	if v, ok := r.db.sessions[hash]; ok {
+		return v, nil
+	}
 	return admin.Session{}, ports.ErrNotFound
 }
-func (memorySessionRepo) DeleteByHash(context.Context, string) error     { return nil }
-func (memorySessionRepo) DeleteExpired(context.Context, time.Time) error { return nil }
+func (r memorySessionRepo) DeleteByHash(_ context.Context, hash string) error {
+	if _, ok := r.db.sessions[hash]; !ok {
+		return ports.ErrNotFound
+	}
+	delete(r.db.sessions, hash)
+	return nil
+}
+func (r memorySessionRepo) DeleteExpired(_ context.Context, now time.Time) error {
+	for k, v := range r.db.sessions {
+		if v.ExpiredAt(now) {
+			delete(r.db.sessions, k)
+		}
+	}
+	return nil
+}

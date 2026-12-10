@@ -5,10 +5,12 @@ import (
 	"database/sql"
 	"errors"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
 	"sistemaecommerce/backend/internal/application/ports"
+	"sistemaecommerce/backend/internal/application/services"
 	"sistemaecommerce/backend/internal/domain/admin"
 	"sistemaecommerce/backend/internal/domain/inventory"
 	"sistemaecommerce/backend/internal/domain/order"
@@ -341,6 +343,41 @@ func TestSQLiteAdminAndSessionPersistence(t *testing.T) {
 	}
 	if err := repo.Sessions.DeleteByHash(ctx, session.IDHash()); !errors.Is(err, ports.ErrNotFound) {
 		t.Fatalf("missing session deletion error = %v", err)
+	}
+}
+
+func TestSQLiteInitialAdminIsUniqueAcrossConcurrentInitialization(t *testing.T) {
+	_, _, repo := database(t)
+	service := services.NewAdminService(repo.Admins)
+	start := make(chan struct{})
+	results := make(chan error, 2)
+	var wg sync.WaitGroup
+	for _, username := range []string{"first", "second"} {
+		wg.Add(1)
+		go func(username string) {
+			defer wg.Done()
+			<-start
+			_, err := service.CreateInitial(context.Background(), services.CreateAdminInput{Username: username, Password: "temporary-test-password"})
+			results <- err
+		}(username)
+	}
+	close(start)
+	wg.Wait()
+	close(results)
+
+	succeeded, duplicates := 0, 0
+	for err := range results {
+		switch {
+		case err == nil:
+			succeeded++
+		case errors.Is(err, admin.ErrAdminAlreadyExists):
+			duplicates++
+		default:
+			t.Fatalf("concurrent initialization error=%v", err)
+		}
+	}
+	if succeeded != 1 || duplicates != 1 {
+		t.Fatalf("concurrent results: successful=%d duplicates=%d", succeeded, duplicates)
 	}
 }
 

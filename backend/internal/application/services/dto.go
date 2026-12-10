@@ -5,9 +5,11 @@ import (
 	"time"
 
 	"sistemaecommerce/backend/internal/application/ports"
+	"sistemaecommerce/backend/internal/domain/admin"
 	"sistemaecommerce/backend/internal/domain/inventory"
 	"sistemaecommerce/backend/internal/domain/order"
 	"sistemaecommerce/backend/internal/domain/product"
+	"sistemaecommerce/backend/internal/domain/sale"
 )
 
 var (
@@ -20,7 +22,52 @@ var (
 	ErrProductUnavailable = product.ErrProductUnavailable
 	ErrInsufficientStock  = inventory.ErrInsufficientStock
 	ErrInvalidTransition  = order.ErrInvalidTransition
+	ErrAdminNotFound      = errors.New("administrador no encontrado")
+	ErrAdminAlreadyExists = admin.ErrAdminAlreadyExists
+	ErrInvalidCredentials = errors.New("credenciales inválidas")
+	ErrInvalidSession     = admin.ErrInvalidSession
+	ErrSessionExpired     = admin.ErrSessionExpired
+	ErrSaleNotFound       = errors.New("venta no encontrada")
+	ErrSaleDuplicate      = sale.ErrDuplicateSale
 )
+
+type CreateAdminInput struct{ Username, Password string }
+type AdminCredentials struct{ Username, Password string }
+type AdminDTO struct {
+	ID, Username string
+	Active       bool
+}
+type SessionDTO struct {
+	Token, CSRFToken string
+	ExpiresAt        time.Time
+}
+type ValidatedSessionDTO struct {
+	AdminID   string
+	CSRFToken string
+	ExpiresAt time.Time
+}
+type SaleLineDTO struct {
+	ProductID, Description                   string
+	Quantity, UnitPriceCents, LineTotalCents int64
+}
+type SaleDTO struct {
+	ID, OrderID string
+	Items       []SaleLineDTO
+	TotalCents  int64
+	SoldAt      time.Time
+}
+
+func adminDTO(v admin.Admin) AdminDTO {
+	return AdminDTO{ID: string(v.ID()), Username: v.Username(), Active: v.Active()}
+}
+func saleDTO(v sale.Sale) SaleDTO {
+	items := v.Items()
+	lines := make([]SaleLineDTO, 0, len(items))
+	for _, i := range items {
+		lines = append(lines, SaleLineDTO{ProductID: string(i.ProductID()), Description: i.Description(), Quantity: i.Quantity(), UnitPriceCents: i.UnitPriceCents(), LineTotalCents: i.LineTotalCents()})
+	}
+	return SaleDTO{ID: string(v.ID()), OrderID: string(v.OrderID()), Items: lines, TotalCents: v.TotalCents(), SoldAt: v.SoldAt()}
+}
 
 type ProductFilter struct {
 	Search     string
