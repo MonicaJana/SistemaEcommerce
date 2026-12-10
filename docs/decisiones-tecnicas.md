@@ -11,6 +11,7 @@ Este documento registra las tecnologías y convenciones aprobadas para la primer
 | Driver | `modernc.org/sqlite` | Driver SQLite sin CGO; mantener el acceso a la base detrás de infraestructura. |
 | Migraciones | `pressly/goose` | Migraciones SQL versionadas en `backend/internal/infrastructure/sqlite/migrations`. |
 | Contraseñas | `golang.org/x/crypto/bcrypt` | Usar bcrypt para el hash y la verificación de la contraseña administrativa. |
+| Entrada oculta en `admin-init` | `golang.org/x/sys` v0.49.0, ya presente en el módulo | Desactivar temporalmente el eco de la terminal en las plataformas soportadas y restaurarlo luego de leer la contraseña. Se reutiliza una dependencia existente; no se añade otro módulo. |
 | React | React 19.3 | JavaScript y JSX; no agregar TypeScript. |
 | Desarrollo y build web | Vite 8.4.1 | Aplicación cliente React; scripts npm en `frontend/package.json`. |
 | Estilos | Bootstrap 5.3.9 | Instalar como dependencia del frontend. No usar prereleases de Bootstrap 6. |

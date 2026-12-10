@@ -1,12 +1,21 @@
-import React from 'react';
+import SiteFooter from './layout/SiteFooter.jsx';
+import SiteHeader from './layout/SiteHeader.jsx';
+import HomePage from '../pages/HomePage.jsx';
+import CatalogPage from '../pages/CatalogPage.jsx';
 
 export default function App() {
+  const isCatalogPage = window.location.pathname.replace(/\/+$/, '') === '/catalogo';
+
   return (
-    <main className="container py-5">
-      <h1 className="h3">SistemaEcommerce</h1>
-      <p className="text-body-secondary mb-0">
-        Entorno de desarrollo preparado.
-      </p>
-    </main>
+    <div className="app-shell">
+      <a className="skip-link" href="#contenido-principal">
+        Saltar al contenido
+      </a>
+      <SiteHeader />
+      <main id="contenido-principal">
+        {isCatalogPage ? <CatalogPage /> : <HomePage />}
+      </main>
+      <SiteFooter />
+    </div>
   );
 }

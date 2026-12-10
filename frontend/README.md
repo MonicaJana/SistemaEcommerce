@@ -2,7 +2,14 @@
 
 ## Frontend
 
-Cliente React 19.3 en JavaScript/JSX con Vite 8.4.1 y Bootstrap 5.3.9. La estructura deja separados API, componentes, páginas, estado y estilos. Aún no hay catálogo ni carrito.
+Cliente React 19.3 en JavaScript/JSX con Vite 8.4.1 y Bootstrap 5.3.9. La estructura separa API, componentes, páginas, estado y estilos. La página `/catalogo` consulta los productos activos en `/api/v1/products`; el carrito todavía no está implementado.
+
+## Estructura de interfaz
+
+- `src/components/layout`: encabezado responsive y pie de página compartidos.
+- `src/pages`: composición de páginas para bienvenida y catálogo.
+- `src/styles/main.css`: variables de color, tipografía y reglas responsive globales.
+- `src/api`: cliente Fetch compartido y consulta de productos; el catálogo gestiona carga, respuesta vacía, errores y reintentos.
 
 Desde PowerShell:
 
