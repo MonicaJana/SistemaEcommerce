@@ -1,6 +1,11 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import App from '../components/App.jsx';
 import CatalogPage from './CatalogPage.jsx';
+import { CartProvider } from '../state/CartContext.jsx';
+
+function renderCatalog() {
+  return render(<CartProvider><CatalogPage /></CartProvider>);
+}
 
 const product = {
   id: 'product-1',
@@ -27,7 +32,7 @@ describe('catálogo conectado a la API', () => {
   it('muestra los productos activos y sus datos e importes recibidos de la API', async () => {
     fetch.mockResolvedValue(jsonResponse([product, { ...product, id: 'inactive', active: false }]));
 
-    render(<CatalogPage />);
+    renderCatalog();
 
     expect(await screen.findByRole('heading', { name: 'Cuaderno de dibujo' })).toBeTruthy();
     expect(screen.getByText(product.description)).toBeTruthy();
@@ -44,7 +49,7 @@ describe('catálogo conectado a la API', () => {
     }));
     fetch.mockResolvedValueOnce(jsonResponse(firstPage)).mockResolvedValueOnce(jsonResponse([{ ...product, id: 'product-200' }]));
 
-    render(<CatalogPage />);
+    renderCatalog();
 
     expect(await screen.findByRole('heading', { name: product.name })).toBeTruthy();
     expect(screen.getAllByRole('article')).toHaveLength(201);
@@ -54,7 +59,7 @@ describe('catálogo conectado a la API', () => {
   it('muestra carga mientras espera la respuesta', async () => {
     let resolveFetch;
     fetch.mockReturnValue(new Promise((resolve) => { resolveFetch = resolve; }));
-    render(<CatalogPage />);
+    renderCatalog();
 
     expect(screen.getByRole('status').textContent).toContain('Cargando catálogo');
     resolveFetch(jsonResponse([]));
@@ -63,14 +68,14 @@ describe('catálogo conectado a la API', () => {
 
   it('muestra un estado vacío cuando la API no devuelve productos', async () => {
     fetch.mockResolvedValue(jsonResponse([]));
-    render(<CatalogPage />);
+    renderCatalog();
 
     expect(await screen.findByText(/todavía no hay productos disponibles/i)).toBeTruthy();
   });
 
   it('muestra un error genérico y permite reintentar la solicitud', async () => {
     fetch.mockRejectedValueOnce(new Error('detalle interno')).mockResolvedValueOnce(jsonResponse([product]));
-    render(<CatalogPage />);
+    renderCatalog();
 
     expect(await screen.findByRole('alert')).toBeTruthy();
     expect(screen.queryByText('detalle interno')).toBeNull();
@@ -82,7 +87,7 @@ describe('catálogo conectado a la API', () => {
 
   it('oculta los detalles devueltos junto a un error HTTP', async () => {
     fetch.mockResolvedValue(jsonResponse({ error: { message: 'detalle interno del servidor' } }, 503));
-    render(<CatalogPage />);
+    renderCatalog();
 
     expect(await screen.findByRole('alert')).toBeTruthy();
     expect(screen.queryByText('detalle interno del servidor')).toBeNull();
@@ -90,7 +95,7 @@ describe('catálogo conectado a la API', () => {
 
   it('trata una respuesta inesperada como error recuperable', async () => {
     fetch.mockResolvedValue(jsonResponse({ products: [product] }));
-    render(<CatalogPage />);
+    renderCatalog();
 
     await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
     expect(screen.queryByRole('heading', { name: product.name })).toBeNull();

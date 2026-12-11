@@ -1,9 +1,10 @@
 import { useRef, useState } from 'react';
+import { useCart } from '../../state/CartContext.jsx';
 
 const links = [
   { href: '/', label: 'Inicio', page: 'home' },
   { href: '/catalogo', label: 'Catálogo', page: 'catalog' },
-  { href: '/#carrito', label: 'Carrito' },
+  { href: '/carrito', label: 'Carrito', page: 'cart' },
   { href: '/#administracion', label: 'Administración' },
 ];
 
@@ -12,6 +13,14 @@ export default function SiteHeader() {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuToggleRef = useRef(null);
   const isCatalogPage = window.location.pathname.replace(/\/+$/, '') === '/catalogo';
+  const isCartPage = window.location.pathname.replace(/\/+$/, '') === '/carrito';
+  const { unitCount } = useCart();
+
+  function isCurrentPage(link) {
+    return (link.page === 'catalog' && isCatalogPage) ||
+      (link.page === 'cart' && isCartPage) ||
+      (link.page === 'home' && !isCatalogPage && !isCartPage);
+  }
 
   function closeMenu() {
     setMenuOpen(false);
@@ -36,10 +45,9 @@ export default function SiteHeader() {
 
         <nav className="desktop-nav" aria-label="Navegación principal">
           {links.map((link) => (
-            <a className="nav-link" href={link.href} key={link.href} aria-current={
-              (link.page === 'catalog' && isCatalogPage) || (link.page === 'home' && !isCatalogPage) ? 'page' : undefined
-            }>
+            <a className="nav-link" href={link.href} key={link.href} aria-current={isCurrentPage(link) ? 'page' : undefined}>
               {link.label}
+              {link.page === 'cart' && <span className="cart-nav-count" aria-label={`${unitCount} ${unitCount === 1 ? 'unidad' : 'unidades'} en el carrito`}>{unitCount}</span>}
             </a>
           ))}
         </nav>
@@ -75,10 +83,8 @@ export default function SiteHeader() {
       >
         <div className="container mobile-nav__inner">
           {links.map((link) => (
-            <a className="mobile-nav__link" href={link.href} key={link.href} onClick={closeMenu} aria-current={
-              (link.page === 'catalog' && isCatalogPage) || (link.page === 'home' && !isCatalogPage) ? 'page' : undefined
-            }>
-              {link.label}
+            <a className="mobile-nav__link" href={link.href} key={link.href} onClick={closeMenu} aria-current={isCurrentPage(link) ? 'page' : undefined}>
+              <span>{link.label}{link.page === 'cart' && ` (${unitCount})`}</span>
               <span aria-hidden="true">↗</span>
             </a>
           ))}

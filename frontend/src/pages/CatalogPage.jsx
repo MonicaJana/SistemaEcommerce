@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
 import CatalogProductCard from '../components/common/CatalogProductCard.jsx';
 import { listProducts } from '../api/products.js';
+import { useCart } from '../state/CartContext.jsx';
 
 // La página controla carga, éxito, catálogo vacío y fallo sin hacer HTTP desde las tarjetas.
 export default function CatalogPage() {
   const [status, setStatus] = useState('loading');
   const [products, setProducts] = useState([]);
   const [attempt, setAttempt] = useState(0);
+  const { refreshProducts } = useCart();
 
   useEffect(() => {
     const controller = new AbortController();
@@ -17,6 +19,7 @@ export default function CatalogPage() {
       .then((results) => {
         if (!current) return;
         setProducts(results);
+        refreshProducts(results);
         setStatus('success');
       })
       .catch((error) => {
@@ -29,7 +32,7 @@ export default function CatalogPage() {
       current = false;
       controller.abort();
     };
-  }, [attempt]);
+  }, [attempt, refreshProducts]);
 
   return (
     <section className="catalog-page" aria-labelledby="catalog-title">
