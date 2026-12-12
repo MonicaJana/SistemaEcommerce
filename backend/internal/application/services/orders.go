@@ -49,10 +49,13 @@ func (s *OrderService) CreateOrder(ctx context.Context, input CreateOrderInput) 
 	for _, line := range grouped {
 		value, err := s.products.FindByID(ctx, line.productID)
 		if err != nil {
+			if errors.Is(err, ports.ErrNotFound) {
+				return OrderDTO{}, &OrderProductNotFoundError{ProductID: string(line.productID)}
+			}
 			return OrderDTO{}, fmt.Errorf("load order product %q: %w", line.productID, mapNotFound(err, ErrProductNotFound))
 		}
 		if err := value.EnsureAvailable(); err != nil {
-			return OrderDTO{}, fmt.Errorf("validate order product %q: %w", line.productID, err)
+			return OrderDTO{}, &OrderProductUnavailableError{ProductID: string(line.productID), ProductName: value.Name()}
 		}
 		productSnapshots[line.productID] = value
 		item, err := order.NewOrderItem(value.ID(), value.Name(), line.quantity, value.PriceCents())
@@ -77,20 +80,37 @@ func (s *OrderService) CreateOrder(ctx context.Context, input CreateOrderInput) 
 		for _, line := range grouped {
 			current, err := repositories.Products.FindByID(ctx, line.productID)
 			if err != nil {
+				if errors.Is(err, ports.ErrNotFound) {
+					return &OrderProductNotFoundError{ProductID: string(line.productID)}
+				}
 				return fmt.Errorf("revalidate order product %q: %w", line.productID, mapNotFound(err, ErrProductNotFound))
 			}
 			if err := current.EnsureAvailable(); err != nil {
-				return fmt.Errorf("revalidate order product %q: %w", line.productID, err)
+				return &OrderProductUnavailableError{ProductID: string(line.productID), ProductName: current.Name()}
 			}
 			snapshot := productSnapshots[line.productID]
-			if current.Name() != snapshot.Name() || current.Description() != snapshot.Description() || current.PriceCents() != snapshot.PriceCents() {
+			if current.PriceCents() != snapshot.PriceCents() {
+				return &OrderPriceChangedError{
+					ProductID: string(line.productID), ProductName: current.Name(),
+					PreviousPrice: snapshot.PriceCents(), CurrentPrice: current.PriceCents(),
+				}
+			}
+			if current.Name() != snapshot.Name() || current.Description() != snapshot.Description() {
 				return fmt.Errorf("product %q changed while creating order: %w", line.productID, ErrConflict)
 			}
 		}
 		for _, item := range stockLines {
 			if err := repositories.Inventory.DecreaseIfEnough(ctx, item.ProductID(), item.Quantity()); err != nil {
 				if errors.Is(err, inventory.ErrInsufficientStock) {
-					return fmt.Errorf("reserve product %q stock: %w", item.ProductID(), err)
+					current, readErr := repositories.Inventory.FindByProductID(ctx, item.ProductID())
+					if readErr != nil {
+						return fmt.Errorf("read stock after failed reservation for product %q: %w", item.ProductID(), readErr)
+					}
+					snapshot := productSnapshots[item.ProductID()]
+					return &InsufficientStockError{
+						ProductID: string(item.ProductID()), ProductName: snapshot.Name(),
+						Requested: item.Quantity(), Available: current.Stock(),
+					}
 				}
 				if errors.Is(err, ports.ErrNotFound) {
 					return fmt.Errorf("reserve product %q stock: %w", item.ProductID(), ErrInventoryNotFound)

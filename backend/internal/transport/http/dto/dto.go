@@ -7,9 +7,18 @@ type ErrorResponse struct {
 	Error ErrorDetail `json:"error"`
 }
 type ErrorDetail struct {
-	Code    string   `json:"code"`
-	Message string   `json:"message"`
-	Details []string `json:"details"`
+	Code    string     `json:"code"`
+	Message string     `json:"message"`
+	Details []string   `json:"details"`
+	Data    *ErrorData `json:"data,omitempty"`
+}
+type ErrorData struct {
+	ProductID          string `json:"productId,omitempty"`
+	ProductName        string `json:"productName,omitempty"`
+	Requested          *int64 `json:"requested,omitempty"`
+	Available          *int64 `json:"available,omitempty"`
+	PreviousPriceCents *int64 `json:"previousPriceCents,omitempty"`
+	CurrentPriceCents  *int64 `json:"currentPriceCents,omitempty"`
 }
 
 type Product struct {

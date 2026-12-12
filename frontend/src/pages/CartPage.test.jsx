@@ -101,6 +101,7 @@ describe('carrito local', () => {
     const summary = screen.getByRole('complementary');
     expect(within(summary).getByText('4')).toBeTruthy();
     expect(within(summary).getByText(/4[,.]98/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: /Continuar con el pedido/ }).getAttribute('href')).toBe('/checkout');
 
     fireEvent.click(within(notebookRow).getByRole('button', { name: 'Aumentar Cuaderno' }));
     fireEvent.click(within(pencilRow).getByRole('button', { name: 'Disminuir Lápiz' }));
@@ -160,6 +161,26 @@ describe('carrito local', () => {
     expect(screen.getByRole('heading', { name: 'Cuaderno' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Quitar' }));
     expect(screen.getByRole('heading', { name: 'Tu carrito está vacío' })).toBeTruthy();
+  });
+
+  it('muestra el último conflicto de stock en el carrito y lo limpia al cambiar la cantidad', async () => {
+    window.localStorage.setItem(CART_STORAGE_KEY, JSON.stringify([{
+      productId: notebook.id,
+      name: notebook.name,
+      description: notebook.description,
+      priceCents: notebook.priceCents,
+      quantity: 2,
+      stockWarning: { requested: 2, available: 1 },
+    }]));
+    fetch.mockResolvedValue(jsonResponse([notebook]));
+    setRoute('/carrito');
+    render(<App />);
+
+    expect(await screen.findByText(/En el último intento solicitaste 2; el inventario reportó 1 disponibles/)).toBeTruthy();
+    const row = screen.getByRole('heading', { name: 'Cuaderno' }).closest('article');
+    fireEvent.click(within(row).getByRole('button', { name: 'Disminuir Cuaderno' }));
+    expect(screen.queryByText(/En el último intento solicitaste/)).toBeNull();
+    expect(JSON.parse(window.localStorage.getItem(CART_STORAGE_KEY))[0].stockWarning).toBeUndefined();
   });
 
   it('ignora JSON corrupto y cantidades inválidas al restaurar', async () => {

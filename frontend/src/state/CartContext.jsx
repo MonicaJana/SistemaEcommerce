@@ -16,17 +16,26 @@ function readCart() {
     const items = [];
     for (const item of parsed) {
       if (!isValidItem(item)) continue;
-      const existing = items.find((entry) => entry.productId === item.productId);
+      const restored = {
+        productId: item.productId,
+        name: item.name,
+        description: item.description,
+        priceCents: item.priceCents,
+        quantity: item.quantity,
+        ...(isValidStockWarning(item.stockWarning) ? { stockWarning: { ...item.stockWarning } } : {}),
+      };
+      const existing = items.find((entry) => entry.productId === restored.productId);
       if (existing) {
-        const quantity = existing.quantity + item.quantity;
-        if (Number.isSafeInteger(quantity) && Number.isSafeInteger(item.priceCents * quantity)) {
+        const quantity = existing.quantity + restored.quantity;
+        if (Number.isSafeInteger(quantity) && Number.isSafeInteger(restored.priceCents * quantity)) {
           existing.quantity = quantity;
-          existing.name = item.name;
-          existing.description = item.description;
-          existing.priceCents = item.priceCents;
+          existing.name = restored.name;
+          existing.description = restored.description;
+          existing.priceCents = restored.priceCents;
+          if (restored.stockWarning) existing.stockWarning = restored.stockWarning;
         }
       } else {
-        items.push({ ...item });
+        items.push(restored);
       }
     }
     return hasSafeTotal(items) ? items : [];
@@ -44,6 +53,12 @@ function isValidItem(item) {
     Number.isSafeInteger(item.priceCents) && item.priceCents >= 0 &&
     Number.isSafeInteger(item.quantity) && item.quantity > 0 &&
     Number.isSafeInteger(item.priceCents * item.quantity);
+}
+
+function isValidStockWarning(warning) {
+  return warning !== null && typeof warning === 'object' &&
+    Number.isSafeInteger(warning.requested) && warning.requested > 0 &&
+    Number.isSafeInteger(warning.available) && warning.available >= 0;
 }
 
 function hasSafeTotal(items) {
@@ -86,9 +101,11 @@ export function CartProvider({ children }) {
     setItems((current) => {
       const existing = current.find((item) => item.productId === product.id);
       const next = existing
-        ? current.map((item) => item.productId === product.id
-          ? { ...item, name: product.name, description: product.description, priceCents: product.priceCents, quantity: item.quantity + 1 }
-          : item)
+        ? current.map((item) => {
+          if (item.productId !== product.id) return item;
+          const { stockWarning, ...snapshot } = item;
+          return { ...snapshot, name: product.name, description: product.description, priceCents: product.priceCents, quantity: item.quantity + 1 };
+        })
         : [...current, { productId: product.id, name: product.name, description: product.description, priceCents: product.priceCents, quantity: 1 }];
       return hasSafeTotal(next) && next.every(isValidItem) ? next : current;
     });
@@ -98,16 +115,27 @@ export function CartProvider({ children }) {
 
   const increment = useCallback((productId) => {
     setItems((current) => {
-      const next = current.map((item) => item.productId === productId
-        ? { ...item, quantity: item.quantity + 1 }
-        : item);
+      const next = current.map((item) => {
+        if (item.productId !== productId) return item;
+        const { stockWarning, ...snapshot } = item;
+        return { ...snapshot, quantity: item.quantity + 1 };
+      });
       return hasSafeTotal(next) && next.every(isValidItem) ? next : current;
     });
   }, []);
 
   const decrement = useCallback((productId) => {
-    setItems((current) => current.map((item) => item.productId === productId && item.quantity > 1
-      ? { ...item, quantity: item.quantity - 1 }
+    setItems((current) => current.map((item) => {
+      if (item.productId !== productId || item.quantity <= 1) return item;
+      const { stockWarning, ...snapshot } = item;
+      return { ...snapshot, quantity: item.quantity - 1 };
+    }));
+  }, []);
+
+  const setStockWarning = useCallback(({ productId, requested, available }) => {
+    if (typeof productId !== 'string' || !isValidStockWarning({ requested, available })) return;
+    setItems((current) => current.map((item) => item.productId === productId
+      ? { ...item, stockWarning: { requested, available } }
       : item));
   }, []);
 
@@ -159,10 +187,11 @@ export function CartProvider({ children }) {
     addProduct,
     increment,
     decrement,
+    setStockWarning,
     remove,
     clear,
     refreshProducts,
-  }), [items, availability, totals, addProduct, increment, decrement, remove, clear, refreshProducts]);
+  }), [items, availability, totals, addProduct, increment, decrement, setStockWarning, remove, clear, refreshProducts]);
 
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;
 }

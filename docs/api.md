@@ -4,9 +4,30 @@ Prefijo /api/v1, JSON camelCase, DTOs separados. Importes USD en centavos. Error
 ```json
 {"error":{"code":"validation_error","message":"Solicitud inválida","details":[]}}
 ```
+Las respuestas de error pueden incluir el campo opcional `data` para entregar información estructurada y segura de un conflicto. Los campos comunes `code`, `message` y `details` se conservan.
 
 Público: GET /products?q=&page=&pageSize=; GET /products/{id}; POST /orders.
 POST recibe items [{productId,quantity}], customer {name,phone,email?}, delivery {method:"pickup"}. Nombre, teléfono, líneas y pickup requeridos; correo opcional. No aceptar precio/total de React. Go agrupa IDs repetidos y calcula. Sin API carrito ni seguimiento público.
+
+En `POST /orders`, los conflictos previsibles se distinguen con códigos estables:
+
+- `409 insufficient_stock`: la cantidad solicitada supera el stock visto por la transacción. `data` incluye `productId`, `productName`, `requested` y `available`. El pedido y todos los descuentos de stock se revierten juntos.
+- `409 product_unavailable`: el producto existe pero está inactivo; `data` identifica el producto.
+- `404 not_found`: el producto solicitado ya no existe; `data.productId` identifica la línea.
+- `409 price_changed`: el precio cambió entre la consulta inicial y la transacción; `data` incluye producto, precio anterior y precio actual en centavos. El cliente debe revisar el resumen y volver a confirmar.
+- `409 conflict`: otro conflicto de estado no clasificado. `business_conflict` se conserva para otros casos de negocio, pero la falta de stock en creación de pedidos usa `insufficient_stock`.
+
+Ejemplo de stock insuficiente:
+
+```json
+{"error":{"code":"insufficient_stock","message":"No hay suficientes unidades disponibles","details":[],"data":{"productId":"00000000-0000-4000-8000-000000000001","productName":"Esfero","requested":2,"available":1}}}
+```
+
+Ejemplo de precio modificado:
+
+```json
+{"error":{"code":"price_changed","message":"El precio de un producto cambió","details":[],"data":{"productId":"00000000-0000-4000-8000-000000000001","productName":"Esfero","previousPriceCents":50,"currentPriceCents":60}}}
+```
 
 Admin: POST /admin/auth/login; GET /admin/auth/session; POST /admin/auth/logout; GET/POST /admin/products; GET/PATCH /admin/products/{id}; GET/PATCH /admin/inventory/{productId}; GET /admin/orders; GET /admin/orders/{id}; POST /admin/orders/{id}/cancel; POST /admin/orders/{id}/complete; GET /admin/sales; GET /admin/sales/{id}.
 

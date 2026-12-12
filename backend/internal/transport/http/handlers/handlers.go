@@ -484,6 +484,36 @@ func adminDTO(v services.AdminDTO) dto.Admin {
 }
 
 func writeAppError(w http.ResponseWriter, err error) {
+	var insufficientStock *services.InsufficientStockError
+	if errors.As(err, &insufficientStock) {
+		requested, available := insufficientStock.Requested, insufficientStock.Available
+		writeOrderError(w, 409, "insufficient_stock", "No hay suficientes unidades disponibles", dto.ErrorData{
+			ProductID: insufficientStock.ProductID, ProductName: insufficientStock.ProductName,
+			Requested: &requested, Available: &available,
+		})
+		return
+	}
+	var productNotFound *services.OrderProductNotFoundError
+	if errors.As(err, &productNotFound) {
+		writeOrderError(w, 404, "not_found", "Producto no encontrado", dto.ErrorData{ProductID: productNotFound.ProductID})
+		return
+	}
+	var productUnavailable *services.OrderProductUnavailableError
+	if errors.As(err, &productUnavailable) {
+		writeOrderError(w, 409, "product_unavailable", "El producto ya no está disponible", dto.ErrorData{
+			ProductID: productUnavailable.ProductID, ProductName: productUnavailable.ProductName,
+		})
+		return
+	}
+	var priceChanged *services.OrderPriceChangedError
+	if errors.As(err, &priceChanged) {
+		previous, current := priceChanged.PreviousPrice, priceChanged.CurrentPrice
+		writeOrderError(w, 409, "price_changed", "El precio de un producto cambió", dto.ErrorData{
+			ProductID: priceChanged.ProductID, ProductName: priceChanged.ProductName,
+			PreviousPriceCents: &previous, CurrentPriceCents: &current,
+		})
+		return
+	}
 	switch {
 	case errors.Is(err, services.ErrInvalidCredentials):
 		writeError(w, 401, "invalid_credentials", "Credenciales inválidas")
@@ -500,6 +530,11 @@ func writeAppError(w http.ResponseWriter, err error) {
 	default:
 		writeError(w, 500, "internal_error", "Ocurrió un error interno")
 	}
+}
+func writeOrderError(w http.ResponseWriter, status int, code, message string, data dto.ErrorData) {
+	writeJSON(w, status, dto.ErrorResponse{Error: dto.ErrorDetail{
+		Code: code, Message: message, Details: []string{}, Data: &data,
+	}})
 }
 func writeError(w http.ResponseWriter, status int, code, message string) {
 	writeJSON(w, status, dto.ErrorResponse{Error: dto.ErrorDetail{Code: code, Message: message, Details: []string{}}})

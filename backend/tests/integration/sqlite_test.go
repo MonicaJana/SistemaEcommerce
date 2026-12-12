@@ -118,6 +118,57 @@ func TestSQLiteMigrationsAndProductInventoryCRUD(t *testing.T) {
 	}
 }
 
+func TestSQLiteOrderInsufficientStockReportsSnapshotAndRollsBackAllChanges(t *testing.T) {
+	_, tx, repo := database(t)
+	ctx := context.Background()
+	first := testProduct(t, "00000000-0000-4000-8000-000000000051")
+	second, err := product.NewProduct(product.ID("00000000-0000-4000-8000-000000000052"), "Esfero", "Tinta azul", 75)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.WithinTransaction(ctx, func(r ports.TransactionRepositories) error {
+		if err := r.Products.Create(ctx, first); err != nil {
+			return err
+		}
+		if err := r.Inventory.Create(ctx, mustInventory(t, first.ID(), 4)); err != nil {
+			return err
+		}
+		if err := r.Products.Create(ctx, second); err != nil {
+			return err
+		}
+		return r.Inventory.Create(ctx, mustInventory(t, second.ID(), 1))
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	orders := services.NewOrderService(repo.Products, repo.Inventory, repo.Orders, tx)
+	_, err = orders.CreateOrder(ctx, services.CreateOrderInput{
+		Customer:       services.CustomerInput{Name: "Ana", Phone: "0991234567"},
+		DeliveryMethod: string(order.Pickup),
+		Items: []services.OrderLineInput{
+			{ProductID: string(first.ID()), Quantity: 2},
+			{ProductID: string(second.ID()), Quantity: 2},
+		},
+	})
+	var insufficient *services.InsufficientStockError
+	if !errors.As(err, &insufficient) {
+		t.Fatalf("order error = %v, want detailed insufficient stock", err)
+	}
+	if insufficient.ProductID != string(second.ID()) || insufficient.ProductName != "Esfero" || insufficient.Requested != 2 || insufficient.Available != 1 {
+		t.Fatalf("insufficient stock details = %+v", insufficient)
+	}
+	for id, want := range map[product.ID]int64{first.ID(): 4, second.ID(): 1} {
+		stock, err := repo.Inventory.FindByProductID(ctx, id)
+		if err != nil || stock.Stock() != want {
+			t.Fatalf("stock for %s = %d, %v; want %d", id, stock.Stock(), err, want)
+		}
+	}
+	stored, err := repo.Orders.List(ctx)
+	if err != nil || len(stored) != 0 {
+		t.Fatalf("orders after rejected transaction = %v, %v", stored, err)
+	}
+}
+
 func TestSQLiteOrderTransitionAndSaleUniqueness(t *testing.T) {
 	_, tx, repo := database(t)
 	ctx := context.Background()

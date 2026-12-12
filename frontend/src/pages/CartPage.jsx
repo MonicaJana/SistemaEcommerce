@@ -75,6 +75,7 @@ export default function CartPage() {
                         <p className="cart-item__unit-price">{formatMoney(item.priceCents)} <span>por unidad</span></p>
                         {productStatus === 'unavailable' && <p className="cart-item__availability">Este producto ya no está disponible. Puedes quitarlo del carrito.</p>}
                         {productStatus === 'unverified' && verification === 'failed' && <p className="cart-item__availability">Disponibilidad sin verificar.</p>}
+                        {item.stockWarning && <p className="cart-item__availability">En el último intento solicitaste {item.stockWarning.requested}; el inventario reportó {item.stockWarning.available} disponibles. Ajusta la cantidad antes de confirmar.</p>}
                       </div>
                       <div className="cart-item__actions">
                         <div className="quantity-control" aria-label={`Cantidad de ${item.name}`}>
@@ -96,6 +97,7 @@ export default function CartPage() {
                 <p className="cart-summary__total"><span>Total referencial</span><strong>{formatMoney(totalCents)}</strong></p>
                 <small>El backend volverá a consultar disponibilidad y precios al crear el pedido.</small>
                 <a className="cart-summary__continue" href="/catalogo">Seguir explorando</a>
+                <a className="cart-summary__checkout" href="/checkout">Continuar con el pedido <span aria-hidden="true">↗</span></a>
               </aside>
             </div>
           </>

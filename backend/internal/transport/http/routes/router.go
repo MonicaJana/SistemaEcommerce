@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"net/http"
+	"strings"
 
 	"sistemaecommerce/backend/internal/transport/http/handlers"
 	"sistemaecommerce/backend/internal/transport/http/middleware"
@@ -52,7 +53,7 @@ func normalizeMethodErrors(next http.Handler) http.Handler {
 			writeCommonError(w, http.StatusMethodNotAllowed, "method_not_allowed", "Método HTTP no permitido")
 			return
 		}
-		if captured.status == http.StatusNotFound {
+		if captured.status == http.StatusNotFound && !strings.HasPrefix(captured.header.Get("Content-Type"), "application/json") {
 			writeCommonError(w, http.StatusNotFound, "not_found", "Recurso no encontrado")
 			return
 		}

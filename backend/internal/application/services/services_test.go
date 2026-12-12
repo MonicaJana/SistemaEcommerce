@@ -124,6 +124,10 @@ func TestCreateOrderRejectsInactiveProduct(t *testing.T) {
 	if !errors.Is(err, product.ErrProductUnavailable) {
 		t.Fatalf("inactive product error = %v", err)
 	}
+	var unavailable *OrderProductUnavailableError
+	if !errors.As(err, &unavailable) || unavailable.ProductID != string(p.ID()) || unavailable.ProductName != "Archivador" {
+		t.Fatalf("inactive product details = %+v, error %v", unavailable, err)
+	}
 	if f.db.stock[p.ID()] != 7 || len(f.db.orders) != 0 {
 		t.Fatal("inactive product attempt changed stock or orders")
 	}
@@ -141,6 +145,10 @@ func TestCreateOrderRejectsProductChangedBeforeTransaction(t *testing.T) {
 	if !errors.Is(err, ErrConflict) {
 		t.Fatalf("stale price error = %v", err)
 	}
+	var changed *OrderPriceChangedError
+	if !errors.As(err, &changed) || changed.ProductID != string(p.ID()) || changed.PreviousPrice != 100 || changed.CurrentPrice != 200 {
+		t.Fatalf("stale price details = %+v, error %v", changed, err)
+	}
 	if f.db.stock[p.ID()] != 5 || len(f.db.orders) != 0 {
 		t.Fatal("stale-price order changed inventory or orders")
 	}
@@ -156,8 +164,27 @@ func TestCreateOrderInsufficientStockRollsBackEarlierDecreases(t *testing.T) {
 	if !errors.Is(err, inventory.ErrInsufficientStock) {
 		t.Fatalf("insufficient stock error = %v", err)
 	}
+	var insufficient *InsufficientStockError
+	if !errors.As(err, &insufficient) || insufficient.ProductID != string(second.ID()) || insufficient.ProductName != "Tinta" || insufficient.Requested != 3 || insufficient.Available != 1 {
+		t.Fatalf("insufficient stock details = %+v, error %v", insufficient, err)
+	}
 	if f.db.stock[first.ID()] != 5 || f.db.stock[second.ID()] != 1 || len(f.db.orders) != 0 {
 		t.Fatal("failed order did not roll back every stock change")
+	}
+}
+
+func TestCreateOrderIdentifiesMissingProduct(t *testing.T) {
+	f := newFixture()
+	_, err := f.orders.CreateOrder(context.Background(), validOrderInput("missing-product", 1))
+	if !errors.Is(err, ErrProductNotFound) {
+		t.Fatalf("missing product error = %v", err)
+	}
+	var missing *OrderProductNotFoundError
+	if !errors.As(err, &missing) || missing.ProductID != "missing-product" {
+		t.Fatalf("missing product details = %+v, error %v", missing, err)
+	}
+	if len(f.db.orders) != 0 {
+		t.Fatal("missing product created an order")
 	}
 }
 

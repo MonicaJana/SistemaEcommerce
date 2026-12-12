@@ -6,11 +6,13 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
 	"sistemaecommerce/backend/internal/application/services"
+	"sistemaecommerce/backend/internal/transport/http/dto"
 	"sistemaecommerce/backend/internal/transport/http/handlers"
 	"sistemaecommerce/backend/internal/transport/http/middleware"
 	"sistemaecommerce/backend/internal/transport/http/routes"
@@ -19,6 +21,7 @@ import (
 type fakeApp struct {
 	filter       services.ProductFilter
 	orderInput   services.CreateOrderInput
+	orderError   error
 	created      bool
 	loginError   error
 	sessionError error
@@ -57,6 +60,9 @@ func (f *fakeApp) AdjustInventory(context.Context, string, int64) (services.Inve
 }
 func (f *fakeApp) CreateOrder(_ context.Context, v services.CreateOrderInput) (services.OrderDTO, error) {
 	f.orderInput = v
+	if f.orderError != nil {
+		return services.OrderDTO{}, f.orderError
+	}
 	return services.OrderDTO{ID: "o-1", Status: "pending", TotalCents: 30}, nil
 }
 func (f *fakeApp) GetOrder(context.Context, string) (services.OrderDTO, error) {
@@ -144,6 +150,63 @@ func TestPublicOrderRejectsClientPricesAndCreatesWithoutThem(t *testing.T) {
 		t.Fatalf("create order status=%d body=%s", w.Code, w.Body.String())
 	}
 }
+
+func TestPublicOrderReturnsSpecificStructuredConflictDetails(t *testing.T) {
+	tests := []struct {
+		name string
+		err  error
+		want dto.ErrorResponse
+	}{
+		{
+			name: "insufficient stock",
+			err:  &services.InsufficientStockError{ProductID: "p-1", ProductName: "Esfero", Requested: 2, Available: 1},
+			want: dto.ErrorResponse{Error: dto.ErrorDetail{Code: "insufficient_stock", Message: "No hay suficientes unidades disponibles", Data: &dto.ErrorData{ProductID: "p-1", ProductName: "Esfero", Requested: int64Pointer(2), Available: int64Pointer(1)}}},
+		},
+		{
+			name: "product not found",
+			err:  &services.OrderProductNotFoundError{ProductID: "p-missing"},
+			want: dto.ErrorResponse{Error: dto.ErrorDetail{Code: "not_found", Message: "Producto no encontrado", Data: &dto.ErrorData{ProductID: "p-missing"}}},
+		},
+		{
+			name: "product unavailable",
+			err:  &services.OrderProductUnavailableError{ProductID: "p-2", ProductName: "Esfero"},
+			want: dto.ErrorResponse{Error: dto.ErrorDetail{Code: "product_unavailable", Message: "El producto ya no está disponible", Data: &dto.ErrorData{ProductID: "p-2", ProductName: "Esfero"}}},
+		},
+		{
+			name: "price changed",
+			err:  &services.OrderPriceChangedError{ProductID: "p-3", ProductName: "Cuaderno", PreviousPrice: 100, CurrentPrice: 125},
+			want: dto.ErrorResponse{Error: dto.ErrorDetail{Code: "price_changed", Message: "El precio de un producto cambió", Data: &dto.ErrorData{ProductID: "p-3", ProductName: "Cuaderno", PreviousPriceCents: int64Pointer(100), CurrentPriceCents: int64Pointer(125)}}},
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			f := &fakeApp{orderError: test.err}
+			response := req(newRouter(f), "POST", "/api/v1/orders", `{"customer":{"name":"Ana","phone":"099"},"delivery":{"method":"pickup"},"items":[{"productId":"p-1","quantity":2}]}`, map[string]string{"Content-Type": "application/json"})
+			if response.Code != http.StatusConflict && test.want.Error.Code != "not_found" {
+				t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
+			}
+			if test.want.Error.Code == "not_found" && response.Code != http.StatusNotFound {
+				t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
+			}
+			var got dto.ErrorResponse
+			if err := json.Unmarshal(response.Body.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+			if got.Error.Code != test.want.Error.Code || got.Error.Message != test.want.Error.Message || !reflect.DeepEqual(got.Error.Data, test.want.Error.Data) {
+				t.Fatalf("error body = %+v, want %+v", got.Error, test.want.Error)
+			}
+		})
+	}
+
+	f := &fakeApp{orderError: services.ErrConflict}
+	response := req(newRouter(f), "POST", "/api/v1/orders", `{"customer":{"name":"Ana","phone":"099"},"delivery":{"method":"pickup"},"items":[{"productId":"p-1","quantity":2}]}`, map[string]string{"Content-Type": "application/json"})
+	if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), `"code":"conflict"`) || strings.Contains(response.Body.String(), `"code":"insufficient_stock"`) {
+		t.Fatalf("unclassified conflict was misreported: %d %s", response.Code, response.Body.String())
+	}
+}
+
+func int64Pointer(value int64) *int64 { return &value }
 
 func TestLoginUsesHttpOnlyCookieAndDoesNotReturnSessionToken(t *testing.T) {
 	f := &fakeApp{}

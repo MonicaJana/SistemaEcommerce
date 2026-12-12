@@ -5,7 +5,7 @@ const links = [
   { href: '/', label: 'Inicio', page: 'home' },
   { href: '/catalogo', label: 'Catálogo', page: 'catalog' },
   { href: '/carrito', label: 'Carrito', page: 'cart' },
-  { href: '/#administracion', label: 'Administración' },
+  { href: '/admin/login', label: 'Administración' },
 ];
 
 // El encabezado reúne la identidad del sitio y los accesos principales.

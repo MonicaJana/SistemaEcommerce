@@ -11,7 +11,7 @@ describe('estructura inicial de la aplicación', () => {
     expect(screen.getByRole('navigation', { name: 'Navegación principal' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Catálogo' }).getAttribute('href')).toBe('/catalogo');
     expect(screen.getByRole('link', { name: /Carrito/ }).getAttribute('href')).toBe('/carrito');
-    expect(screen.getByRole('link', { name: 'Administración' }).getAttribute('href')).toBe('/#administracion');
+    expect(screen.getByRole('link', { name: 'Administración' }).getAttribute('href')).toBe('/admin/login');
     expect(screen.getByRole('link', { name: 'Explorar la tienda' }).getAttribute('href')).toBe('/catalogo');
     expect(screen.getByText('Compra en línea · Retiro en local')).toBeTruthy();
   });
