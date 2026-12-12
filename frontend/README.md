@@ -17,6 +17,8 @@ Cliente React 19.3 en JavaScript/JSX con Vite 8.4.1 y Bootstrap 5.3.9. La estruc
 - `/admin/login` inicia sesión y `/admin/productos` valida la sesión con `GET /api/v1/admin/auth/session` antes de mostrar el panel. La cookie HttpOnly la gestiona Fetch con `credentials: include`; el token CSRF se conserva solo en memoria y se envía en `X-CSRF-Token` para POST/PATCH.
 - Productos usa `GET/POST /api/v1/admin/products` y `PATCH /api/v1/admin/products/{id}` para edición y estado. Inventario consulta `GET /api/v1/admin/inventory/{productId}` y aplica cambios con `PATCH` `{ "delta": entero }`. La API actual no ofrece consulta de stock en lote.
 - El cierre de sesión usa `POST /api/v1/admin/auth/logout`. Si una solicitud protegida responde 401, el panel vuelve al acceso.
+- Pedidos consulta `GET /api/v1/admin/orders` y `GET /api/v1/admin/orders/{id}`. La lista no tiene paginación ni filtros en el backend. Las únicas transiciones disponibles son `POST /api/v1/admin/orders/{id}/complete` y `/cancel`, sin cuerpo; ambas requieren CSRF y devuelven el pedido actualizado. Solo se muestran para `pending`.
+- Completar un pedido pendiente registra la venta desde sus instantáneas en la misma transacción. Ventas consulta `GET /api/v1/admin/sales` y `GET /api/v1/admin/sales/{id}`; no hay paginación ni filtros ni endpoint de creación de ventas. El backend impone `sales.order_id` como único, valida que el pedido esté completado y revierte juntas ambas escrituras si falla la venta.
 
 Desde PowerShell:
 

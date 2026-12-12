@@ -55,6 +55,37 @@ export async function adjustInventory(id, delta) {
   return result;
 }
 
+export async function listAdminOrders({ signal } = {}) {
+  const result = await requestJSON('/admin/orders', { signal });
+  if (!Array.isArray(result) || !result.every(isOrder)) throw new Error('Respuesta de pedidos inválida.');
+  return result;
+}
+export async function getAdminOrder(id, { signal } = {}) {
+  const result = await requestJSON(`/admin/orders/${encodeURIComponent(id)}`, { signal });
+  if (!isOrder(result)) throw new Error('Respuesta de pedido inválida.');
+  return result;
+}
+export async function cancelAdminOrder(id) {
+  const result = await mutate(`/admin/orders/${encodeURIComponent(id)}/cancel`, 'POST');
+  if (!isOrder(result)) throw new Error('Respuesta de pedido inválida.');
+  return result;
+}
+export async function completeAdminOrder(id) {
+  const result = await mutate(`/admin/orders/${encodeURIComponent(id)}/complete`, 'POST');
+  if (!isOrder(result)) throw new Error('Respuesta de pedido inválida.');
+  return result;
+}
+export async function listAdminSales({ signal } = {}) {
+  const result = await requestJSON('/admin/sales', { signal });
+  if (!Array.isArray(result) || !result.every(isSale)) throw new Error('Respuesta de ventas inválida.');
+  return result;
+}
+export async function getAdminSale(id, { signal } = {}) {
+  const result = await requestJSON(`/admin/sales/${encodeURIComponent(id)}`, { signal });
+  if (!isSale(result)) throw new Error('Respuesta de venta inválida.');
+  return result;
+}
+
 function isProduct(value) {
   return value && typeof value.id === 'string' && typeof value.name === 'string' &&
     typeof value.description === 'string' && Number.isSafeInteger(value.priceCents) &&
@@ -63,4 +94,20 @@ function isProduct(value) {
 
 function isInventory(value) {
   return value && typeof value.productId === 'string' && Number.isSafeInteger(value.stock) && value.stock >= 0;
+}
+
+function isOrder(value) {
+  return value && typeof value.id === 'string' && typeof value.status === 'string' &&
+    value.customer && typeof value.customer.name === 'string' && typeof value.customer.phone === 'string' &&
+    value.delivery && typeof value.delivery.method === 'string' && Array.isArray(value.items) &&
+    Number.isSafeInteger(value.totalCents) && typeof value.createdAt === 'string' &&
+    value.items.every((item) => typeof item.productId === 'string' && typeof item.description === 'string' &&
+      Number.isSafeInteger(item.quantity) && Number.isSafeInteger(item.unitPriceCents) && Number.isSafeInteger(item.lineTotalCents));
+}
+
+function isSale(value) {
+  return value && typeof value.id === 'string' && typeof value.orderId === 'string' &&
+    typeof value.soldAt === 'string' && Number.isSafeInteger(value.totalCents) && Array.isArray(value.items) &&
+    value.items.every((item) => typeof item.productId === 'string' && typeof item.description === 'string' &&
+      Number.isSafeInteger(item.quantity) && Number.isSafeInteger(item.unitPriceCents) && Number.isSafeInteger(item.lineTotalCents));
 }

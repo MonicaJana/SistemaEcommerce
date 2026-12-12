@@ -1,7 +1,17 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import App from '../components/App.jsx';
 
 const product = { id: 'p-1', name: 'Cuaderno', description: 'Rayado', priceCents: 250, active: true };
+const order = {
+  id: 'order-12345678-1234', status: 'pending', totalCents: 500,
+  customer: { name: 'Ana Pérez', phone: '0991234567', email: 'ana@example.com' },
+  delivery: { method: 'pickup' }, createdAt: '2026-12-10T12:00:00Z',
+  items: [{ productId: 'p-1', description: 'Cuaderno clásico (snapshot)', quantity: 2, unitPriceCents: 250, lineTotalCents: 500 }],
+};
+const sale = {
+  id: 'sale-12345678-1234', orderId: order.id, totalCents: 500, soldAt: '2026-12-10T13:00:00Z',
+  items: [{ productId: 'p-1', description: 'Cuaderno clásico (snapshot)', quantity: 2, unitPriceCents: 250, lineTotalCents: 500 }],
+};
 function response(body, status = 200) { return { ok: status >= 200 && status < 300, status, json: async () => body }; }
 function error(code, status, message = 'detalle sensible') { return response({ error: { code, message, details: [] } }, status); }
 function setRoute(path = '/admin/login') { window.history.pushState({}, '', path); }
@@ -12,6 +22,24 @@ function authenticatedFetch(products = [product]) {
     if (url.endsWith('/admin/auth/session')) return response({ adminId: 'admin-1', csrfToken: 'csrf-session', expiresAt: '2026-12-10T12:00:00Z' });
     if (url.includes('/admin/products?')) return response(products);
     if (url.includes('/admin/inventory/')) return response({ productId: 'p-1', stock: 7 });
+    return response(product);
+  });
+}
+function adminBackend({ orders = [], sales = [], orderDetails = {}, saleDetails = {} } = {}) {
+  setRoute('/admin/productos');
+  fetch.mockImplementation(async (url) => {
+    if (url.endsWith('/admin/auth/session')) return response({ adminId: 'admin-1', csrfToken: 'csrf-session', expiresAt: '2026-12-10T12:00:00Z' });
+    if (url.includes('/admin/products?')) return response([product]);
+    if (url.endsWith('/admin/orders')) return response(orders);
+    if (url.includes('/admin/orders/')) {
+      const id = decodeURIComponent(url.split('/admin/orders/')[1]);
+      return orderDetails[id] ? response(orderDetails[id]) : response(orders.find((item) => item.id === id) ?? order);
+    }
+    if (url.endsWith('/admin/sales')) return response(sales);
+    if (url.includes('/admin/sales/')) {
+      const id = decodeURIComponent(url.split('/admin/sales/')[1]);
+      return saleDetails[id] ? response(saleDetails[id]) : response(sales.find((item) => item.id === id) ?? sale);
+    }
     return response(product);
   });
 }
@@ -133,7 +161,7 @@ describe('administración de productos e inventario', () => {
     fireEvent.change(screen.getByLabelText('Existencias iniciales'), { target: { value: '1' } });
     fetch.mockResolvedValueOnce(error('validation_error', 400));
     fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
-    expect((await screen.findByRole('status')).textContent).toContain('Revisa los datos ingresados.');
+    expect(await screen.findByText('Revisa los datos ingresados.')).toBeTruthy();
   });
 
   it('maneja rechazo CSRF sin mostrar información del backend', async () => {
@@ -144,7 +172,7 @@ describe('administración de productos e inventario', () => {
     fireEvent.change(screen.getByLabelText('Precio (centavos)'), { target: { value: '25' } });
     fetch.mockResolvedValueOnce(error('csrf_invalid', 403));
     fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
-    expect((await screen.findByRole('status')).textContent).toMatch(/sesión de seguridad cambió/i);
+    expect(await screen.findByText('La sesión de seguridad cambió. Vuelve a iniciar sesión.')).toBeTruthy();
     expect(screen.queryByText('detalle sensible')).toBeNull();
   });
 
@@ -211,6 +239,123 @@ describe('administración de productos e inventario', () => {
     fireEvent.change(input, { target: { value: '-4' } });
     fireEvent.click(screen.getByRole('button', { name: 'Aplicar ajuste' }));
     expect((await screen.findByRole('status')).textContent).toMatch(/No se pudo ajustar el inventario/);
+    expect(screen.queryByText('detalle sensible')).toBeNull();
+  });
+
+  it('lista pedidos y carga el detalle histórico del pedido seleccionado', async () => {
+    adminBackend({ orders: [order], orderDetails: { [order.id]: order } }); setup();
+    await screen.findByText('Cuaderno');
+    fireEvent.click(screen.getByRole('button', { name: 'Pedidos' }));
+    expect(await screen.findByText('Ana Pérez')).toBeTruthy();
+    expect(screen.getByText('Pendiente')).toBeTruthy();
+    expect(screen.getByText(/Retiro en local/)).toBeTruthy();
+    const listCall = fetch.mock.calls.find(([url]) => url.endsWith('/admin/orders'));
+    expect(listCall[0]).toBe('/api/v1/admin/orders');
+
+    fireEvent.click(screen.getByRole('button', { name: /Ver detalle del pedido/ }));
+    expect(await screen.findByText('Cuaderno clásico (snapshot)')).toBeTruthy();
+    expect(screen.getByLabelText('Detalle del pedido').textContent).toContain('0991234567');
+    expect(screen.getByText(/2,50/)).toBeTruthy();
+    const detailCall = fetch.mock.calls.find(([url]) => url.endsWith(`/admin/orders/${order.id}`));
+    expect(detailCall).toBeTruthy();
+  });
+
+  it('maneja listado de pedidos vacío y error con opción de actualizar', async () => {
+    adminBackend({ orders: [] }); setup();
+    fireEvent.click(await screen.findByRole('button', { name: 'Pedidos' }));
+    expect(await screen.findByText('Todavía no hay pedidos registrados.')).toBeTruthy();
+    fetch.mockImplementation(async (url) => url.endsWith('/admin/auth/session')
+      ? response({ adminId: 'admin-1', csrfToken: 'csrf-session' })
+      : url.includes('/admin/products?') ? response([product]) : error('internal_error', 500));
+    fireEvent.click(screen.getByRole('button', { name: 'Actualizar pedidos' }));
+    expect(await screen.findByText(/No pudimos consultar los pedidos/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Actualizar pedidos' })).toBeTruthy();
+  });
+
+  it('completa un pendiente tras confirmación, enviando POST CSRF y actualizando estado', async () => {
+    adminBackend({ orders: [order], orderDetails: { [order.id]: order } }); setup();
+    await screen.findByText('Cuaderno');
+    fireEvent.click(screen.getByRole('button', { name: 'Pedidos' }));
+    await screen.findByText('Ana Pérez');
+    fireEvent.click(screen.getByRole('button', { name: /Ver detalle del pedido/ }));
+    await screen.findByText('Cuaderno clásico (snapshot)');
+    vi.stubGlobal('confirm', vi.fn(() => true));
+    const completed = { ...order, status: 'completed', completedAt: '2026-12-10T13:00:00Z' };
+    fetch.mockResolvedValueOnce(response(completed));
+    fireEvent.click(screen.getByRole('button', { name: 'Completar pedido' }));
+    expect(await screen.findByText('Pedido completado y venta registrada.')).toBeTruthy();
+    expect(within(screen.getByLabelText('Detalle del pedido')).getByText('Completado')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Cancelar pedido' })).toBeNull();
+    const call = fetch.mock.calls.find(([url, options]) => url.endsWith(`/admin/orders/${order.id}/complete`) && options.method === 'POST');
+    expect(call).toBeTruthy();
+    expect(call[1].headers['X-CSRF-Token']).toBe('csrf-session');
+    expect(call[1].body).toBeUndefined();
+  });
+
+  it('cancela pendientes, exige confirmación y no ofrece acciones a completados', async () => {
+    adminBackend({ orders: [order], orderDetails: { [order.id]: order } }); setup();
+    await screen.findByText('Cuaderno');
+    fireEvent.click(screen.getByRole('button', { name: 'Pedidos' }));
+    await screen.findByText('Ana Pérez');
+    fireEvent.click(screen.getByRole('button', { name: /Ver detalle del pedido/ }));
+    await screen.findByText('Cuaderno clásico (snapshot)');
+    vi.stubGlobal('confirm', vi.fn(() => false));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar pedido' }));
+    expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/restaurará el inventario/));
+    expect(fetch.mock.calls.some(([url]) => url.endsWith('/cancel'))).toBe(false);
+
+    confirm.mockReturnValue(true);
+    fetch.mockResolvedValueOnce(response({ ...order, status: 'cancelled', cancelledAt: '2026-12-10T13:00:00Z' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar pedido' }));
+    expect(await screen.findByText('Pedido cancelado; inventario restaurado.')).toBeTruthy();
+    expect(within(screen.getByLabelText('Detalle del pedido')).getByText('Cancelado')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Completar pedido' })).toBeNull();
+  });
+
+  it('muestra conflictos de transición y conserva detalle, y evita acciones simultáneas', async () => {
+    adminBackend({ orders: [order], orderDetails: { [order.id]: order } }); setup();
+    await screen.findByText('Cuaderno');
+    fireEvent.click(screen.getByRole('button', { name: 'Pedidos' }));
+    await screen.findByText('Ana Pérez');
+    fireEvent.click(screen.getByRole('button', { name: /Ver detalle del pedido/ }));
+    await screen.findByText('Cuaderno clásico (snapshot)');
+    vi.stubGlobal('confirm', vi.fn(() => true));
+    let resolveAction;
+    fetch.mockReturnValueOnce(new Promise((resolve) => { resolveAction = resolve; }));
+    const completeButton = screen.getByRole('button', { name: 'Completar pedido' });
+    fireEvent.click(completeButton);
+    fireEvent.click(completeButton);
+    expect(fetch.mock.calls.filter(([url]) => url.endsWith('/complete'))).toHaveLength(1);
+    expect(completeButton.disabled).toBe(true);
+    await act(async () => resolveAction(error('conflict', 409)));
+    expect((await screen.findByRole('alert')).textContent).toMatch(/El estado cambió/);
+    expect(screen.getByText('Cuaderno clásico (snapshot)')).toBeTruthy();
+    expect(screen.queryByText('detalle sensible')).toBeNull();
+  });
+
+  it('lista ventas persistidas y consulta sus líneas históricas sin crearlas desde el cliente', async () => {
+    adminBackend({ sales: [sale], saleDetails: { [sale.id]: sale } }); setup();
+    await screen.findByText('Cuaderno');
+    fireEvent.click(screen.getByRole('button', { name: 'Ventas' }));
+    expect(await screen.findByText(sale.orderId)).toBeTruthy();
+    expect(screen.getByText(/5,00/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Ver detalle de la venta/ }));
+    expect((await screen.findAllByText('sale-12345678-1234')).length).toBe(2);
+    expect(screen.getByText('Cuaderno clásico (snapshot)')).toBeTruthy();
+    const listCall = fetch.mock.calls.find(([url]) => url.endsWith('/admin/sales'));
+    const detailCall = fetch.mock.calls.find(([url]) => url.endsWith(`/admin/sales/${sale.id}`));
+    expect(listCall).toBeTruthy(); expect(detailCall).toBeTruthy();
+    expect(fetch.mock.calls.some(([url, options]) => url.includes('/admin/sales') && ['POST', 'PATCH', 'DELETE'].includes(options?.method))).toBe(false);
+  });
+
+  it('maneja ventas vacías y errores de consulta con reintento', async () => {
+    adminBackend({ sales: [] }); setup();
+    await screen.findByText('Cuaderno');
+    fireEvent.click(screen.getByRole('button', { name: 'Ventas' }));
+    expect(await screen.findByText('Todavía no hay ventas registradas.')).toBeTruthy();
+    fetch.mockResolvedValueOnce(error('internal_error', 500));
+    fireEvent.click(screen.getByRole('button', { name: 'Actualizar ventas' }));
+    expect(await screen.findByText(/No pudimos consultar las ventas/)).toBeTruthy();
     expect(screen.queryByText('detalle sensible')).toBeNull();
   });
 });
